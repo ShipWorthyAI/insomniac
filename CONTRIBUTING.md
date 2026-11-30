@@ -149,7 +149,7 @@ scripts/version.sh set 0.1.1
 1. Builds the macOS arm64 CLI tarball (`insomniac-darwin-arm64.tar.gz`) and signed/notarized Apple Silicon DMG (`Insomniac-<version>-darwin-arm64.dmg`).
 2. Generates `checksums.txt`, keyless-signs a Sigstore Packslip bundle (`packslip.sigstore.json`), and emits GitHub Build Provenance attestations.
 3. Publishes all assets atomically to a GitHub Release on `ShipWorthyAI/insomniac`.
-4. Dispatches [`ShipWorthyAI/homebrew-tap`](https://github.com/ShipWorthyAI/homebrew-tap) to update the Homebrew formula.
+4. Dispatches [`ShipWorthyAI/homebrew-tap`](https://github.com/ShipWorthyAI/homebrew-tap) to update both the Homebrew formula (`Formula/insomniac.rb`) and Homebrew cask (`Casks/insomniac.rb`).
 
 Signing, notarization, and tap-dispatch secrets live in the GitHub **`release`** Environment (or selected organization secrets):
 

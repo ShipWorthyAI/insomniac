@@ -374,3 +374,22 @@ jobs:
             --field repository=ShipWorthyAI/insomniac \
             --field macos_artifact=insomniac-darwin-arm64.tar.gz \
             --field request_id="${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+
+      - name: Dispatch tap cask update
+        env:
+          GH_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+        run: |
+          if [[ -z "$GH_TOKEN" ]]; then
+            echo "::error::HOMEBREW_TAP_TOKEN is required to dispatch ShipWorthyAI/homebrew-tap cask updates"
+            exit 1
+          fi
+
+          gh workflow run update-cask.yml \
+            --repo ShipWorthyAI/homebrew-tap \
+            --ref main \
+            --field cask=insomniac \
+            --field tag="v${VERSION}" \
+            --field version="${VERSION}" \
+            --field repository=ShipWorthyAI/insomniac \
+            --field artifact="Insomniac-${VERSION}-darwin-arm64.dmg" \
+            --field request_id="${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"

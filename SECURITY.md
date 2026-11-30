@@ -44,4 +44,4 @@ Security reports are particularly welcome in the following areas:
 
 ## Verifying Official Releases
 
-Official releases are published on [`ShipWorthyAI/insomniac` GitHub Releases](https://github.com/ShipWorthyAI/insomniac/releases) with Apple Developer ID signatures and notarization (for the `.dmg`), SHA-256 checksums (`checksums.txt`), Sigstore-signed Packslip bundles (`packslip.sigstore.json`), and GitHub Build Provenance attestations. See the **Verify release artifacts** section in [`README.md`](README.md) for verification commands.
+Official releases are published on [`ShipWorthyAI/insomniac` GitHub Releases](https://github.com/ShipWorthyAI/insomniac/releases) with Apple Developer ID signatures and notarization (for the `.dmg`), SHA-256 checksums (`checksums.txt`), Sigstore-signed Packslip bundles (`packslip.sigstore.json`), and GitHub Build Provenance attestations. See the [Verify Release Artifacts](README.md#verify-release-artifacts) section in [`README.md`](README.md) for verification commands.

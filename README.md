@@ -9,46 +9,41 @@ Insomniac is a lightweight macOS utility that keeps your Mac awake by gently bli
 
 Requires **macOS 11.0+ on Apple Silicon (`arm64`)**.
 
-### 1. CLI via mise
+### 1. mise (Recommended — no Homebrew required)
 
-Install with [mise](https://mise.jdx.dev/) using its built-in [Packslip](https://packslip.dev/) backend (automatically verifies the Sigstore-signed release manifest and checksum):
+Install the menubar app and/or CLI directly with [mise](https://mise.jdx.dev/) using its built-in [Homebrew formulae](https://mise.jdx.dev/bootstrap/packages/brew.html#homebrew-formulae-brew) and [Homebrew casks](https://mise.jdx.dev/bootstrap/packages/brew-cask.html) managers:
+
+```bash
+# Menubar app (installs Insomniac.app into /Applications)
+mise bootstrap packages use -g brew-cask:shipworthyai/tap/insomniac
+
+# CLI
+mise bootstrap packages use -g brew:shipworthyai/tap/insomniac
+```
+
+For the CLI, you can also install via mise's [Packslip](https://packslip.dev/) backend (verifies the Sigstore-signed release manifest and checksum):
 
 ```bash
 mise use -g packslip:ShipWorthyAI/insomniac
 ```
 
-Or install directly from GitHub Releases with mise:
+### 2. Homebrew / Homebrew Cask
 
 ```bash
-mise use -g github:ShipWorthyAI/insomniac
+# Menubar app
+brew install --cask shipworthyai/tap/insomniac
+
+# CLI
+brew install --formula shipworthyai/tap/insomniac
 ```
 
-### 2. CLI via Homebrew
-
-```bash
-brew install shipworthyai/tap/insomniac
-```
-
-### 3. Menubar App (macOS DMG)
+### 3. Direct Download (macOS DMG)
 
 1. Download `Insomniac-<version>-darwin-arm64.dmg` from [GitHub Releases](https://github.com/ShipWorthyAI/insomniac/releases).
 2. Open the DMG and drag **`Insomniac.app`** into **`Applications`**.
 3. Launch **Insomniac** from Applications — it runs in the menu bar with no Dock icon.
 
 **macOS permissions:** Insomniac uses cursor warping rather than synthetic clicks, which normally works without an Accessibility prompt. If cursor movement fails on your macOS version, allow **Insomniac** (or your terminal app for the CLI) under **System Settings → Privacy & Security → Accessibility** and **Input Monitoring**.
-
-### Verify release artifacts
-
-Releases include Apple Developer ID signing and notarization (for the DMG), SHA-256 checksums (`checksums.txt`), GitHub Build Provenance attestations, and a Sigstore-signed [Packslip](https://packslip.dev/) bundle (`packslip.sigstore.json`) with signer fingerprint `ps1_fu2xl7gwfjwz4ucqhhpzshptei`:
-
-```bash
-packslip verify packslip.sigstore.json \
-  --artifact Insomniac-<version>-darwin-arm64.dmg \
-  --pin ps1_fu2xl7gwfjwz4ucqhhpzshptei
-
-gh attestation verify Insomniac-<version>-darwin-arm64.dmg --repo ShipWorthyAI/insomniac
-shasum -a 256 -c checksums.txt
-```
 
 ## Menubar App
 
@@ -111,6 +106,19 @@ TOML (`interval = 3`, `dry_run = false`) and YAML (`interval: 3`, `dry_run: fals
 - **[Menubar App Docs](apps/menubar/README.md)** — menubar crate internals and development commands
 - **[Security Policy](SECURITY.md)** — how to report security issues privately
 - **[Code of Conduct](CODE_OF_CONDUCT.md)** — community standards
+
+## Verify Release Artifacts
+
+Releases include Apple Developer ID signing and notarization (for the DMG), SHA-256 checksums (`checksums.txt`), GitHub Build Provenance attestations, and a Sigstore-signed [Packslip](https://packslip.dev/) bundle (`packslip.sigstore.json`) with signer fingerprint `ps1_fu2xl7gwfjwz4ucqhhpzshptei`:
+
+```bash
+packslip verify packslip.sigstore.json \
+  --artifact Insomniac-<version>-darwin-arm64.dmg \
+  --pin ps1_fu2xl7gwfjwz4ucqhhpzshptei
+
+gh attestation verify Insomniac-<version>-darwin-arm64.dmg --repo ShipWorthyAI/insomniac
+shasum -a 256 -c checksums.txt
+```
 
 ## License
 

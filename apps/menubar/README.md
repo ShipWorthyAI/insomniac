@@ -59,7 +59,7 @@ mise run menubar-build
 
 Produces a `.app` under `target/release/bundle/macos/` and a `.dmg` under `target/release/bundle/dmg/` (workspace target dir).
 
-`mise run menubar-build-nobundle` compiles the release binary without wrapping a `.app` (useful when bundling is slow or unavailable). Local builds may be unsigned. GitHub Releases on `main` use secrets from the `release` GitHub Environment to build, sign, notarize, staple, Packslip-sign, and publish the Apple Silicon DMG (`Insomniac-<version>-darwin-arm64.dmg`).
+`mise run menubar-build-nobundle` compiles the release binary without wrapping a `.app` (useful when bundling is slow or unavailable). Local builds may be unsigned. GitHub Releases on `main` use secrets from the `release` GitHub Environment to build, sign, notarize, staple, Packslip-sign, publish the Apple Silicon DMG (`Insomniac-<version>-darwin-arm64.dmg`), and update the Homebrew cask (`Casks/insomniac.rb`).
 
 ### Compile check (no GUI launch)
 
