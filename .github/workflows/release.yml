@@ -200,6 +200,7 @@ jobs:
 
       - name: Build signed and notarized DMG
         env:
+          VERSION: ${{ needs.check-version.outputs.version }}
           APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
           APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
           APPLE_API_KEY_PATH: ${{ runner.temp }}/AuthKey.p8
@@ -215,6 +216,19 @@ jobs:
 
           make menubar-build
 
+          dmg_path="target/release/bundle/dmg/Insomniac_${VERSION}_aarch64.dmg"
+          test -f "$dmg_path"
+
+          if ! xcrun stapler validate "$dmg_path" >/dev/null 2>&1; then
+            codesign --force --timestamp --sign "$APPLE_SIGNING_IDENTITY" "$dmg_path"
+            xcrun notarytool submit "$dmg_path" \
+              --key "$APPLE_API_KEY_PATH" \
+              --key-id "$APPLE_API_KEY" \
+              --issuer "$APPLE_API_ISSUER" \
+              --wait
+            xcrun stapler staple "$dmg_path"
+          fi
+
       - name: Verify signed DMG
         env:
           VERSION: ${{ needs.check-version.outputs.version }}
@@ -226,6 +240,8 @@ jobs:
           test -f "$dmg_path"
           codesign --verify --deep --strict --verbose=2 "$app_path"
           spctl --assess --type execute --verbose=4 "$app_path"
+          xcrun stapler validate "$app_path"
+          codesign --verify --verbose=2 "$dmg_path"
           xcrun stapler validate "$dmg_path"
           spctl --assess --type open --context context:primary-signature --verbose=4 "$dmg_path"
           hdiutil verify "$dmg_path"
@@ -234,6 +250,13 @@ jobs:
           cp "$dmg_path" "dist/Insomniac-${VERSION}-darwin-arm64.dmg"
           cp insomniac-darwin-arm64.tar.gz dist/
           (cd dist && shasum -a 256 Insomniac-"${VERSION}"-darwin-arm64.dmg insomniac-darwin-arm64.tar.gz > checksums.txt)
+
+      - name: Clean up Apple signing credentials
+        if: always()
+        run: |
+          security delete-keychain "$RUNNER_TEMP/insomniac-release.keychain-db" 2>/dev/null || true
+          security default-keychain -d user -s login.keychain-db 2>/dev/null || true
+          rm -f "$RUNNER_TEMP/developer-id.p12" "$RUNNER_TEMP/AuthKey.p8"
 
       - name: Upload release artifacts
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
