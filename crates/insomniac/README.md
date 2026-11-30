@@ -16,12 +16,12 @@ mise exec -- cargo run -p insomniac -- --version
 mise exec -- cargo run -p insomniac -- --dry-run --interval 3
 ```
 
-Or via Makefile:
+Or via mise tasks (see [`mise.toml`](../../mise.toml)):
 
 ```bash
-make build
-make test
-make run
+mise run build
+mise run test
+mise run run -- --help
 ```
 
 ## macOS cursor APIs

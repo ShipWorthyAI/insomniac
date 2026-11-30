@@ -9,15 +9,21 @@ Insomniac is an open-source macOS (Apple Silicon) menubar app and CLI utility th
 
 Requires **macOS 11.0+ on Apple Silicon (`arm64`)**.
 
-### Menubar App (recommended for desktop users)
+### 1. CLI via mise
 
-1. Download the latest signed and notarized `Insomniac-<version>-darwin-arm64.dmg` from [GitHub Releases](https://github.com/ShipWorthyAI/insomniac/releases).
-2. Open the DMG and drag **`Insomniac.app`** into **`Applications`**.
-3. Launch **Insomniac** from Applications — it lives in your menu bar with no Dock icon.
+Install the `insomniac` CLI with [mise](https://mise.jdx.dev/) using its built-in [Packslip](https://packslip.dev/) backend (automatically verifies the Sigstore-signed release manifest and artifact digest):
 
-**macOS permissions:** Insomniac uses CoreGraphics cursor warping (`CGDisplayMoveCursorToPoint`) rather than synthetic click events, which normally works without an Accessibility prompt. If cursor movement fails on your macOS version, open **System Settings → Privacy & Security** and allow **Insomniac** under **Accessibility** and **Input Monitoring** (or your terminal app when running the CLI).
+```bash
+mise use -g packslip:ShipWorthyAI/insomniac
+```
 
-### CLI (Homebrew)
+You can also install from GitHub Releases directly with mise:
+
+```bash
+mise use -g github:ShipWorthyAI/insomniac
+```
+
+### 2. CLI via Homebrew
 
 Install the `insomniac` CLI binary from the ShipWorthyAI Homebrew tap:
 
@@ -33,6 +39,14 @@ brew install insomniac
 ```
 
 The formula lives in [`ShipWorthyAI/homebrew-tap`](https://github.com/ShipWorthyAI/homebrew-tap) and installs the `insomniac` CLI binary only.
+
+### 3. Menubar App (macOS DMG)
+
+1. Download the latest signed and notarized `Insomniac-<version>-darwin-arm64.dmg` from [GitHub Releases](https://github.com/ShipWorthyAI/insomniac/releases).
+2. Open the DMG and drag **`Insomniac.app`** into **`Applications`**.
+3. Launch **Insomniac** from Applications — it lives in your menu bar with no Dock icon.
+
+**macOS permissions:** Insomniac uses CoreGraphics cursor warping (`CGDisplayMoveCursorToPoint`) rather than synthetic click events, which normally works without an Accessibility prompt. If cursor movement fails on your macOS version, open **System Settings → Privacy & Security** and allow **Insomniac** under **Accessibility** and **Input Monitoring** (or your terminal app when running the CLI).
 
 ### Verify release artifacts (Packslip & checksums)
 
@@ -158,37 +172,40 @@ allow_display_sleep: true
 
 ## Building from Source / Development
 
-### Toolchain setup
+### Toolchain & git hooks setup
 
-Insomniac pins Rust (`1.96.0`) and `cargo-tauri` (`2.11.3`) in [`.mise.toml`](.mise.toml) via [mise](https://mise.jdx.dev/):
+Insomniac pins Rust (`1.100.1`), `cargo-tauri` (`2.12.6`), [`hk`](https://hk.jdx.dev/), and project linters in [`mise.toml`](mise.toml) via [mise](https://mise.jdx.dev/):
 
 ```bash
 brew install mise
 mise trust
 mise install
+mise exec -- hk install --mise   # install pre-commit hooks (or `hk install --global --mise` on Git 2.54+)
 ```
 
-### Common commands
+### Common commands (`mise` tasks)
 
-Run from the repository root (prefer `mise exec --` in fresh shells without mise shell activation):
+Run from the repository root:
 
 ```bash
-make check                  # full verification gate (fmt, version-check, build, test, clippy)
-make build                  # build debug CLI binary (target/debug/insomniac)
-make test                   # run workspace tests
-make clippy                 # run cargo clippy -- -D warnings
-make menubar-build          # bundle Insomniac.app and DMG via cargo tauri build
-make menubar-build-nobundle # compile release menubar binary without bundling
+mise run check                  # full verification gate (version-check, hk lint, build, test)
+mise run lint                   # run all hk linters and format checks
+mise run fix                    # auto-fix lint and formatting issues with hk
+mise run build                  # build debug workspace binaries
+mise run test                   # run workspace tests
+mise run clippy                 # run cargo clippy --workspace --all-targets -- -D warnings
+mise run menubar-dev            # run the menubar app in development mode
+mise run menubar-build          # bundle Insomniac.app and DMG via cargo tauri build
+mise run menubar-build-nobundle # compile release menubar binary without bundling
 ```
 
-Run the CLI or menubar app during development:
+Run the CLI during development:
 
 ```bash
-mise exec -- cargo run -p insomniac -- --help
-mise exec -- cargo run -p insomniac -- --version
-mise exec -- cargo run -p insomniac -- --dry-run --interval 3
+mise run run -- --help
+mise run run -- --version
+mise run run -- --dry-run --interval 3
 mise exec -- cargo check -p insomniac-menubar
-cd apps/menubar && mise exec -- cargo tauri dev
 ```
 
 ### Workspace layout
@@ -207,8 +224,8 @@ insomniac/
 │   └── setup-github-release-secrets.sh
 ├── .github/workflows/            # CI and signed release workflows
 ├── Cargo.toml                    # Rust workspace manifest
-├── Makefile                      # Build and verification shortcuts
-└── .mise.toml                    # Pinned Rust and cargo-tauri versions
+├── hk.pkl                        # hk linters, formatters, and pre-commit hook config
+└── mise.toml                     # Pinned tools and project tasks
 ```
 
 Contributions are welcome! See [`CONTRIBUTING.md`](CONTRIBUTING.md) for development guidelines, [`CODE_OF_CONDUCT.md`](CODE_OF_CONDUCT.md) for community standards, and [`SECURITY.md`](SECURITY.md) for security reporting.
@@ -225,18 +242,18 @@ scripts/version.sh check
 scripts/version.sh set 0.1.0
 ```
 
-`scripts/version.sh set <version>` updates both manifests and refreshes `Cargo.lock`. `make check` runs `make version-check` locally and in CI.
+`scripts/version.sh set <version>` updates both manifests and refreshes `Cargo.lock`. `mise run check` runs `mise run version-check` locally and in CI.
 
 ### Release workflow & secrets
 
-[`.github/workflows/release.yml`](.github/workflows/release.yml) runs automatically when a version bump lands on `main` (after CI passes) and also supports manual `workflow_dispatch` runs on `main`. It:
+[`.github/workflows/release.yml`](.github/workflows/release.yml) runs automatically when a version bump lands on `main` (re-running `mise run check` before packaging) and also supports manual `workflow_dispatch` runs on `main`. It:
 
 1. Builds the macOS arm64 CLI tarball (`insomniac-darwin-arm64.tar.gz`) and signed/notarized Apple Silicon DMG (`Insomniac-<version>-darwin-arm64.dmg`).
 2. Generates `checksums.txt`, keyless-signs a Sigstore Packslip bundle (`packslip.sigstore.json`), and emits GitHub Build Provenance attestations.
 3. Publishes all assets directly to a GitHub Release on `ShipWorthyAI/insomniac`.
 4. Dispatches [`ShipWorthyAI/homebrew-tap`](https://github.com/ShipWorthyAI/homebrew-tap) directly from the `ShipWorthyAI/insomniac` release to update the Homebrew formula.
 
-Signing, notarization, and tap-dispatch secrets live in the GitHub **`release`** Environment:
+Signing, notarization, and tap-dispatch secrets live in the GitHub **`release`** Environment (or selected organization secrets):
 
 - `HOMEBREW_TAP_TOKEN` (write access to `ShipWorthyAI/homebrew-tap`)
 - `APPLE_DEVELOPER_ID_CERTIFICATE_BASE64`, `APPLE_DEVELOPER_ID_CERTIFICATE_PASSWORD`, `APPLE_KEYCHAIN_PASSWORD`
@@ -250,8 +267,6 @@ scripts/setup-github-release-secrets.sh --env release
 ```
 
 Packslip releases are signed by `.github/workflows/release.yml` on `main` (signer fingerprint `ps1_fu2xl7gwfjwz4ucqhhpzshptei`). Keep signing from this same workflow path so consumers pinning that fingerprint continue to accept future releases.
-
-Maintainers track internal work in `.backlog/` using Backlog.md; external contributors do not need `backlog` installed to file issues or submit pull requests.
 
 ## License
 

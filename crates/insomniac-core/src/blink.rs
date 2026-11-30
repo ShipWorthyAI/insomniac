@@ -1,4 +1,4 @@
-use rand::Rng;
+use rand::{Rng, RngExt};
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Point {
@@ -35,10 +35,10 @@ pub trait MouseApi {
 }
 
 pub fn compute_offset<R: Rng + ?Sized>(rng: &mut R) -> Offset {
-    let mag_x = rng.gen_range(1..=2);
-    let mag_y = rng.gen_range(1..=2);
-    let dx = if rng.gen_bool(0.5) { mag_x } else { -mag_x };
-    let dy = if rng.gen_bool(0.5) { mag_y } else { -mag_y };
+    let mag_x = rng.random_range(1..=2);
+    let mag_y = rng.random_range(1..=2);
+    let dx = if rng.random_bool(0.5) { mag_x } else { -mag_x };
+    let dy = if rng.random_bool(0.5) { mag_y } else { -mag_y };
     Offset { dx, dy }
 }
 
@@ -333,9 +333,9 @@ mod tests {
 
         let first_local = mouse.first_local_move.unwrap();
         let last_local = mouse.last_local_move.unwrap();
-        // Seed 12345 at global (1500, 500) → offset (-2, -2); origin (1440, 0).
+        // Seed 12345 at global (1500, 500) → offset (-2, -1); origin (1440, 0).
         assert_eq!(first_local.x, 58.0);
-        assert_eq!(first_local.y, 498.0);
+        assert_eq!(first_local.y, 499.0);
         assert_eq!(last_local.x, 60.0);
         assert_eq!(last_local.y, 500.0);
     }

@@ -12,74 +12,32 @@ The CLI must match [`docs/CLI_CONTRACT.md`](docs/CLI_CONTRACT.md).
 
 ## Task management
 
-**Maintainers and repository agents use Backlog.md for open work.** Do not treat `TODO.md` or `PLAN.md` phase lists as live task queues.
-
-External contributors without `backlog` installed do **not** need it for normal GitHub issues or pull requests (see [`CONTRIBUTING.md`](CONTRIBUTING.md)).
-
-The `.backlog/` directory is **committed to git** as the shared task-tracking source (not gitignored).
-
-```bash
-backlog instructions overview
-backlog task list --plain
-backlog task view <TASK-ID> --plain
-```
-
-Do not edit `.backlog/tasks/*.md` directly—use the `backlog` CLI.
-
-### Task status workflow (required for maintainers/agents)
-
-Before any implementation work on a Backlog task — including when the orchestrator spawns a subagent — mark it **In Progress** first:
-
-```bash
-backlog task edit <TASK-ID> -s "In Progress"
-```
-
-Only after that: read the task, implement, verify, check acceptance criteria, write `final-summary`, and mark **Done**. Never jump from **To Do** straight to **Done**.
+Open work, bug reports, and feature requests are tracked in **GitHub Issues** at `https://github.com/ShipWorthyAI/insomniac/issues`.
 
 ## Verification commands
 
-The full verification gate is `make check` (format, version-check, build, test, clippy). CI runs the same gate via [`.github/workflows/ci.yml`](.github/workflows/ci.yml).
+Tool versions and project tasks live in [`mise.toml`](mise.toml), and linters/formatters/pre-commit hooks are configured in [`hk.pkl`](hk.pkl).
 
-From the repository root (prefer `mise exec --` in fresh shells):
+The full verification gate is `mise run check` (`version-check`, `hk check --all`, `build`, `test`). CI runs the same gate via [`.github/workflows/ci.yml`](.github/workflows/ci.yml).
+
+From the repository root:
 
 ```bash
-make check
-mise exec -- cargo run -p insomniac -- --help
-mise exec -- cargo run -p insomniac -- --version
+mise run check
+mise run lint
+mise run fix
+mise run run -- --help
+mise run run -- --version
 mise exec -- cargo check -p insomniac-menubar
-cd apps/menubar && mise exec -- cargo tauri dev
+mise run menubar-dev
 ```
 
 ## Docs to keep aligned
 
-When changing layout, commands, or verification status, update as needed:
+When changing layout, commands, or behavior, update as needed:
 
 - [`README.md`](README.md) — user and contributor entry point
-- [`CONTRIBUTING.md`](CONTRIBUTING.md) — contributor workflow and standards
-- [`PLAN.md`](PLAN.md) — architecture and historical phases
-- [`TODO.md`](TODO.md) — verification status snapshot (not a task list)
-
----
-
-<!-- BACKLOG.MD GUIDELINES START -->
-<CRITICAL_INSTRUCTION>
-
-## Backlog.md Workflow
-
-This project uses Backlog.md for task and project management.
-
-**For every user request in this project, run `backlog instructions overview` before answering or taking action.**
-
-Use the overview to decide whether to search, read, create, or update Backlog tasks.
-
-Use the detailed guides when needed:
-- `backlog instructions task-creation` for creating or splitting tasks
-- `backlog instructions task-execution` for planning and implementation workflow
-- `backlog instructions task-finalization` for completion and handoff
-
-Use `backlog <command> --help` before running unfamiliar commands. Help shows options, fields, and examples.
-
-Do not edit Backlog task, draft, document, decision, or milestone markdown files directly. Use the `backlog` CLI so metadata, relationships, and history stay consistent.
-
-</CRITICAL_INSTRUCTION>
-<!-- BACKLOG.MD GUIDELINES END -->
+- [`CONTRIBUTING.md`](CONTRIBUTING.md) — contributor workflow, mise tasks, and `hk` hooks
+- [`docs/CLI_CONTRACT.md`](docs/CLI_CONTRACT.md) — CLI behavior contract
+- [`apps/menubar/README.md`](apps/menubar/README.md) — menubar app layout and runtime behavior
+- [`crates/insomniac/README.md`](crates/insomniac/README.md) — CLI internals and cursor permission notes

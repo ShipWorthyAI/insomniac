@@ -117,8 +117,7 @@ pub fn run() {
             let (tray_menu, menu_items) = tray_menu::build(app, &cfg)?;
 
             let tray = TrayIconBuilder::with_id("main")
-                .icon(icons.inactive.clone())
-                .icon_as_template(true)
+                .icon_templated(icons.inactive.clone())
                 .menu(&tray_menu)
                 .tooltip("Insomniac")
                 .on_menu_event({

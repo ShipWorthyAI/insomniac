@@ -1,9 +1,9 @@
 [workspace]
 resolver = "2"
 members = [
-    "crates/insomniac",
-    "crates/insomniac-core",
-    "apps/menubar/src-tauri",
+  "crates/insomniac",
+  "crates/insomniac-core",
+  "apps/menubar/src-tauri",
 ]
 
 [workspace.package]
@@ -11,5 +11,4 @@ version = "0.1.0"
 edition = "2024"
 license = "MIT"
 repository = "https://github.com/ShipWorthyAI/insomniac"
-homepage = "https://github.com/ShipWorthyAI/insomniac"
 authors = ["ShipWorthyAI"]

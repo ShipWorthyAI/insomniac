@@ -4,11 +4,11 @@
 
 ## Testing
 
-<!-- Describe the commands and manual checks you ran (e.g., `make check`, CLI flags, menubar app). -->
+<!-- Describe the commands and manual checks you ran (e.g., `mise run check`, CLI flags, menubar app). -->
 
 ## Checklist
 
-- [ ] `make check` passes (`fmt-check`, `version-check`, `build`, `test`, `clippy`)
+- [ ] `mise run check` passes (`version-check`, `hk` lint/format/clippy, `build`, `test`)
 - [ ] `docs/CLI_CONTRACT.md` updated if CLI behavior changed (or N/A)
 - [ ] Relevant documentation (`README.md`, `apps/menubar/README.md`, `crates/insomniac/README.md`, etc.) updated if user-facing behavior changed (or N/A)
 - [ ] Menubar build/check verified (`mise exec -- cargo check -p insomniac-menubar`) if menubar code changed (or N/A)

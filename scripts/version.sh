@@ -6,7 +6,7 @@ cargo_toml="$repo_root/Cargo.toml"
 tauri_conf="$repo_root/apps/menubar/src-tauri/tauri.conf.json"
 
 usage() {
-  cat <<'USAGE'
+	cat <<'USAGE'
 Usage: scripts/version.sh <current|check|set VERSION>
 
 Commands:
@@ -17,7 +17,7 @@ USAGE
 }
 
 read_versions() {
-  python3 - "$cargo_toml" "$tauri_conf" <<'PY'
+	python3 - "$cargo_toml" "$tauri_conf" <<'PY'
 import json
 import sys
 import tomllib
@@ -35,8 +35,8 @@ PY
 }
 
 set_versions() {
-  local version="$1"
-  python3 - "$cargo_toml" "$tauri_conf" "$version" <<'PY'
+	local version="$1"
+	python3 - "$cargo_toml" "$tauri_conf" "$version" <<'PY'
 import json
 import re
 import sys
@@ -76,42 +76,42 @@ PY
 }
 
 refresh_lockfile() {
-  if command -v mise >/dev/null 2>&1; then
-    (cd "$repo_root" && mise exec -- cargo update --workspace --offline >/dev/null)
-  else
-    (cd "$repo_root" && cargo update --workspace --offline >/dev/null)
-  fi
+	if command -v mise >/dev/null 2>&1; then
+		(cd "$repo_root" && mise exec -- cargo update --workspace --offline >/dev/null)
+	else
+		(cd "$repo_root" && cargo update --workspace --offline >/dev/null)
+	fi
 }
 
 command="${1:-}"
 case "$command" in
-  current)
-    read_versions | sed -n '1p'
-    ;;
-  check)
-    versions="$(read_versions)"
-    cargo_version="$(printf '%s\n' "$versions" | sed -n '1p')"
-    tauri_version="$(printf '%s\n' "$versions" | sed -n '2p')"
-    if [[ "$cargo_version" != "$tauri_version" ]]; then
-      echo "Version mismatch: Cargo.toml=$cargo_version apps/menubar/src-tauri/tauri.conf.json=$tauri_version" >&2
-      exit 1
-    fi
-    echo "Version check passed: $cargo_version"
-    ;;
-  set)
-    if [[ $# -ne 2 ]]; then
-      usage >&2
-      exit 2
-    fi
-    set_versions "$2"
-    refresh_lockfile
-    "$0" check
-    ;;
-  -h|--help|help)
-    usage
-    ;;
-  *)
-    usage >&2
-    exit 2
-    ;;
+current)
+	read_versions | sed -n '1p'
+	;;
+check)
+	versions="$(read_versions)"
+	cargo_version="$(printf '%s\n' "$versions" | sed -n '1p')"
+	tauri_version="$(printf '%s\n' "$versions" | sed -n '2p')"
+	if [[ "$cargo_version" != "$tauri_version" ]]; then
+		echo "Version mismatch: Cargo.toml=$cargo_version apps/menubar/src-tauri/tauri.conf.json=$tauri_version" >&2
+		exit 1
+	fi
+	echo "Version check passed: $cargo_version"
+	;;
+set)
+	if [[ $# -ne 2 ]]; then
+		usage >&2
+		exit 2
+	fi
+	set_versions "$2"
+	refresh_lockfile
+	"$0" check
+	;;
+-h | --help | help)
+	usage
+	;;
+*)
+	usage >&2
+	exit 2
+	;;
 esac

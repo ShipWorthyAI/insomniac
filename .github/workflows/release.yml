@@ -1,13 +1,14 @@
 name: Release
 
 on:
-  workflow_run:
-    workflows: [CI]
-    types:
-      - completed
+  push:
     branches:
       - main
   workflow_dispatch:
+
+concurrency:
+  group: release-main
+  cancel-in-progress: false
 
 permissions:
   contents: read
@@ -15,15 +16,10 @@ permissions:
 jobs:
   check-version:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     permissions:
       contents: read
-    if: >-
-      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') ||
-      (github.event_name == 'workflow_run' &&
-        github.event.workflow_run.event == 'push' &&
-        github.event.workflow_run.head_branch == 'main' &&
-        github.event.workflow_run.head_repository.full_name == github.repository &&
-        github.event.workflow_run.conclusion == 'success')
+    if: github.ref == 'refs/heads/main'
     outputs:
       should_release: ${{ steps.check.outputs.should_release }}
       version: ${{ steps.check.outputs.version }}
@@ -33,20 +29,13 @@ jobs:
       - name: Resolve release ref
         id: ref
         env:
-          EVENT_NAME: ${{ github.event_name }}
-          DISPATCH_SHA: ${{ github.sha }}
-          WORKFLOW_RUN_HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+          RELEASE_SHA: ${{ github.sha }}
         run: |
-          if [[ "$EVENT_NAME" == "workflow_dispatch" ]]; then
-            release_ref="$DISPATCH_SHA"
-          else
-            release_ref="$WORKFLOW_RUN_HEAD_SHA"
-          fi
-          if [[ -z "$release_ref" ]]; then
+          if [[ -z "$RELEASE_SHA" ]]; then
             echo "::error::Failed to resolve release ref"
             exit 1
           fi
-          echo "release_ref=${release_ref}" >> "$GITHUB_OUTPUT"
+          echo "release_ref=${RELEASE_SHA}" >> "$GITHUB_OUTPUT"
 
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -115,6 +104,7 @@ jobs:
     needs: check-version
     if: needs.check-version.outputs.should_release == 'true'
     runs-on: macos-latest
+    timeout-minutes: 30
     environment: release
     permissions:
       contents: read
@@ -126,17 +116,17 @@ jobs:
 
       - uses: jdx/mise-action@c37c93293d6b742fc901e1406b8f764f6fb19dac # v2
 
-      - name: Install pinned Rust toolchain
+      - name: Install pinned tools
         run: mise install
 
       - name: Confirm arm64 runner
         run: test "$(uname -m)" = "arm64"
 
       - name: Install Rust verification components
-        run: rustup component add rustfmt clippy
+        run: mise exec -- rustup component add rustfmt clippy
 
       - name: Run verification gate
-        run: make check
+        run: mise run check
 
       - name: Build release binary
         run: mise exec -- cargo build --release -p insomniac --locked
@@ -214,7 +204,7 @@ jobs:
             fi
           done
 
-          make menubar-build
+          mise run menubar-build
 
           dmg_path="target/release/bundle/dmg/Insomniac_${VERSION}_aarch64.dmg"
           test -f "$dmg_path"
@@ -268,6 +258,7 @@ jobs:
   packslip:
     needs: [check-version, build-macos]
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     permissions:
       contents: read
       id-token: write
@@ -316,6 +307,7 @@ jobs:
   release:
     needs: [check-version, build-macos, packslip]
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     environment: release
     permissions:
       contents: write

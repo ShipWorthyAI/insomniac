@@ -30,7 +30,7 @@ From the repository root:
 
 ```bash
 mise trust
-mise install   # Rust 1.96.0 + cargo-tauri (see .mise.toml)
+mise install   # Rust 1.100.1 + cargo-tauri + hk linters (see mise.toml)
 ```
 
 `cargo-tauri` is installed via mise as `cargo:tauri-cli`.
@@ -42,10 +42,10 @@ All commands below are run from the **repository root** unless noted.
 ### Development
 
 ```bash
-cd apps/menubar && mise exec -- cargo tauri dev
+mise run menubar-dev
 ```
 
-Or from the root:
+Or invoke `cargo tauri dev` directly:
 
 ```bash
 mise exec -- cargo tauri dev --manifest-path apps/menubar/src-tauri/Cargo.toml
@@ -54,16 +54,12 @@ mise exec -- cargo tauri dev --manifest-path apps/menubar/src-tauri/Cargo.toml
 ### Release bundle
 
 ```bash
-cd apps/menubar && mise exec -- cargo tauri build
+mise run menubar-build
 ```
 
-Produces a `.app` under `target/release/bundle/macos/` and a `.dmg` under `target/release/bundle/dmg/` (workspace target dir). From the repo root:
+Produces a `.app` under `target/release/bundle/macos/` and a `.dmg` under `target/release/bundle/dmg/` (workspace target dir).
 
-```bash
-make menubar-build
-```
-
-`make menubar-build-nobundle` compiles the release binary without wrapping a `.app` (useful when bundling is slow or unavailable). Local builds may be unsigned. GitHub Releases on `main` use secrets from the `release` GitHub Environment to build, sign, notarize, staple, Packslip-sign, and publish the Apple Silicon DMG (`Insomniac-<version>-darwin-arm64.dmg`).
+`mise run menubar-build-nobundle` compiles the release binary without wrapping a `.app` (useful when bundling is slow or unavailable). Local builds may be unsigned. GitHub Releases on `main` use secrets from the `release` GitHub Environment to build, sign, notarize, staple, Packslip-sign, and publish the Apple Silicon DMG (`Insomniac-<version>-darwin-arm64.dmg`).
 
 ### Compile check (no GUI launch)
 

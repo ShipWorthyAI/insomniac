@@ -91,9 +91,8 @@ impl AppState {
 
     pub(super) fn update_tray_icon(&self, active: bool) -> Result<(), String> {
         let icon = self.current_tray_icon(active)?;
-        self.tray.set_icon(Some(icon)).map_err(|e| e.to_string())?;
         self.tray
-            .set_icon_as_template(true)
+            .set_icon_templated(Some(icon))
             .map_err(|e| e.to_string())?;
         Ok(())
     }
