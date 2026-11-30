@@ -1,0 +1,377 @@
+name: Release
+
+on:
+  workflow_run:
+    workflows: [CI]
+    types:
+      - completed
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check-version:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    if: >-
+      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') ||
+      (github.event_name == 'workflow_run' &&
+        github.event.workflow_run.event == 'push' &&
+        github.event.workflow_run.head_branch == 'main' &&
+        github.event.workflow_run.head_repository.full_name == github.repository &&
+        github.event.workflow_run.conclusion == 'success')
+    outputs:
+      should_release: ${{ steps.check.outputs.should_release }}
+      version: ${{ steps.check.outputs.version }}
+      release_ref: ${{ steps.ref.outputs.release_ref }}
+
+    steps:
+      - name: Resolve release ref
+        id: ref
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          DISPATCH_SHA: ${{ github.sha }}
+          WORKFLOW_RUN_HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          if [[ "$EVENT_NAME" == "workflow_dispatch" ]]; then
+            release_ref="$DISPATCH_SHA"
+          else
+            release_ref="$WORKFLOW_RUN_HEAD_SHA"
+          fi
+          if [[ -z "$release_ref" ]]; then
+            echo "::error::Failed to resolve release ref"
+            exit 1
+          fi
+          echo "release_ref=${release_ref}" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          fetch-depth: 2
+          ref: ${{ steps.ref.outputs.release_ref }}
+
+      - name: Check version
+        id: check
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+        run: |
+          python3 <<'PY' >> "$GITHUB_OUTPUT"
+          import os
+          import subprocess
+          import sys
+          import tomllib
+          from pathlib import Path
+
+          def workspace_version(data: bytes) -> str:
+              parsed = tomllib.loads(data.decode())
+              return parsed["workspace"]["package"]["version"]
+
+          current = workspace_version(Path("Cargo.toml").read_bytes())
+          event_name = os.environ["EVENT_NAME"]
+
+          if event_name == "workflow_dispatch":
+              changed = True
+          else:
+              try:
+                  previous_data = subprocess.check_output(
+                      ["git", "show", "HEAD~1:Cargo.toml"],
+                      stderr=subprocess.DEVNULL,
+                  )
+                  previous = workspace_version(previous_data)
+                  changed = current != previous
+              except subprocess.CalledProcessError:
+                  changed = False
+
+          if changed:
+              tag = f"refs/tags/v{current}"
+              res = subprocess.run(
+                  ["git", "ls-remote", "--exit-code", "--tags", "origin", tag],
+                  stdout=subprocess.DEVNULL,
+                  stderr=subprocess.DEVNULL,
+                  check=False,
+              )
+              if res.returncode == 0:
+                  print(f"::error::release tag v{current} already exists", file=sys.stderr)
+                  sys.exit(1)
+              if res.returncode != 2:
+                  print(
+                      f"::error::failed to query origin tags for v{current} (exit {res.returncode})",
+                      file=sys.stderr,
+                  )
+                  sys.exit(1)
+
+          print(f"version={current}")
+          print(f"should_release={str(changed).lower()}")
+          PY
+
+      - name: Check source version consistency
+        if: steps.check.outputs.should_release == 'true'
+        run: ./scripts/version.sh check
+
+  build-macos:
+    needs: check-version
+    if: needs.check-version.outputs.should_release == 'true'
+    runs-on: macos-latest
+    environment: release
+    permissions:
+      contents: read
+
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ needs.check-version.outputs.release_ref }}
+
+      - uses: jdx/mise-action@c37c93293d6b742fc901e1406b8f764f6fb19dac # v2
+
+      - name: Install pinned Rust toolchain
+        run: mise install
+
+      - name: Confirm arm64 runner
+        run: test "$(uname -m)" = "arm64"
+
+      - name: Install Rust verification components
+        run: rustup component add rustfmt clippy
+
+      - name: Run verification gate
+        run: make check
+
+      - name: Build release binary
+        run: mise exec -- cargo build --release -p insomniac --locked
+
+      - name: Package CLI release artifact
+        run: tar -C target/release -czf insomniac-darwin-arm64.tar.gz insomniac
+
+      - name: Import Apple Developer ID certificate
+        env:
+          APPLE_DEVELOPER_ID_CERTIFICATE_BASE64: ${{ secrets.APPLE_DEVELOPER_ID_CERTIFICATE_BASE64 }}
+          APPLE_DEVELOPER_ID_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_DEVELOPER_ID_CERTIFICATE_PASSWORD }}
+          APPLE_KEYCHAIN_PASSWORD: ${{ secrets.APPLE_KEYCHAIN_PASSWORD }}
+        run: |
+          for name in APPLE_DEVELOPER_ID_CERTIFICATE_BASE64 APPLE_DEVELOPER_ID_CERTIFICATE_PASSWORD APPLE_KEYCHAIN_PASSWORD; do
+            if [[ -z "${!name}" ]]; then
+              echo "::error::$name is required for signed releases"
+              exit 1
+            fi
+          done
+
+          certificate_path="$RUNNER_TEMP/developer-id.p12"
+          keychain_path="$RUNNER_TEMP/insomniac-release.keychain-db"
+
+          CERTIFICATE_PATH="$certificate_path" python3 - <<'PY'
+          import base64
+          import os
+          from pathlib import Path
+
+          Path(os.environ["CERTIFICATE_PATH"]).write_bytes(
+              base64.b64decode(os.environ["APPLE_DEVELOPER_ID_CERTIFICATE_BASE64"])
+          )
+          PY
+          security create-keychain -p "$APPLE_KEYCHAIN_PASSWORD" "$keychain_path"
+          security set-keychain-settings -lut 21600 "$keychain_path"
+          security unlock-keychain -p "$APPLE_KEYCHAIN_PASSWORD" "$keychain_path"
+          security import "$certificate_path" -P "$APPLE_DEVELOPER_ID_CERTIFICATE_PASSWORD" -A -t cert -f pkcs12 -k "$keychain_path"
+          security list-keychains -d user -s "$keychain_path" login.keychain-db
+          security default-keychain -s "$keychain_path"
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$APPLE_KEYCHAIN_PASSWORD" "$keychain_path"
+          security find-identity -v -p codesigning "$keychain_path"
+
+      - name: Write App Store Connect API key
+        env:
+          APPLE_API_PRIVATE_KEY_BASE64: ${{ secrets.APPLE_API_PRIVATE_KEY_BASE64 }}
+        run: |
+          if [[ -z "$APPLE_API_PRIVATE_KEY_BASE64" ]]; then
+            echo "::error::APPLE_API_PRIVATE_KEY_BASE64 is required for notarized releases"
+            exit 1
+          fi
+
+          APPLE_API_KEY_PATH="$RUNNER_TEMP/AuthKey.p8" python3 - <<'PY'
+          import base64
+          import os
+          from pathlib import Path
+
+          Path(os.environ["APPLE_API_KEY_PATH"]).write_bytes(
+              base64.b64decode(os.environ["APPLE_API_PRIVATE_KEY_BASE64"])
+          )
+          PY
+          chmod 600 "$RUNNER_TEMP/AuthKey.p8"
+
+      - name: Build signed and notarized DMG
+        env:
+          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+          APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
+          APPLE_API_KEY_PATH: ${{ runner.temp }}/AuthKey.p8
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          for name in APPLE_API_ISSUER APPLE_API_KEY APPLE_API_KEY_PATH APPLE_SIGNING_IDENTITY APPLE_TEAM_ID; do
+            if [[ -z "${!name}" ]]; then
+              echo "::error::$name is required for signed releases"
+              exit 1
+            fi
+          done
+
+          make menubar-build
+
+      - name: Verify signed DMG
+        env:
+          VERSION: ${{ needs.check-version.outputs.version }}
+        run: |
+          app_path="target/release/bundle/macos/Insomniac.app"
+          dmg_path="target/release/bundle/dmg/Insomniac_${VERSION}_aarch64.dmg"
+
+          test -d "$app_path"
+          test -f "$dmg_path"
+          codesign --verify --deep --strict --verbose=2 "$app_path"
+          spctl --assess --type execute --verbose=4 "$app_path"
+          xcrun stapler validate "$dmg_path"
+          spctl --assess --type open --context context:primary-signature --verbose=4 "$dmg_path"
+          hdiutil verify "$dmg_path"
+
+          mkdir -p dist
+          cp "$dmg_path" "dist/Insomniac-${VERSION}-darwin-arm64.dmg"
+          cp insomniac-darwin-arm64.tar.gz dist/
+          (cd dist && shasum -a 256 Insomniac-"${VERSION}"-darwin-arm64.dmg insomniac-darwin-arm64.tar.gz > checksums.txt)
+
+      - name: Upload release artifacts
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: insomniac-release-artifacts
+          path: dist/*
+          if-no-files-found: error
+
+  release:
+    needs: [check-version, build-macos]
+    runs-on: ubuntu-latest
+    environment: release
+    permissions:
+      contents: write
+    env:
+      VERSION: ${{ needs.check-version.outputs.version }}
+
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          fetch-depth: 0
+          ref: ${{ needs.check-version.outputs.release_ref }}
+
+      - name: Download release artifacts
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          name: insomniac-release-artifacts
+          path: dist
+
+      - name: Show checksums
+        run: cat dist/checksums.txt
+
+      - name: Create source tag
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git tag -a "v${VERSION}" -m "Release v${VERSION}"
+          git push origin "v${VERSION}"
+
+      - name: Create source release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "v${VERSION}" \
+            dist/Insomniac-"${VERSION}"-darwin-arm64.dmg \
+            dist/insomniac-darwin-arm64.tar.gz \
+            dist/checksums.txt \
+            --repo "$GITHUB_REPOSITORY" \
+            --title "insomniac v${VERSION}" \
+            --generate-notes
+
+      - name: Dispatch tap formula update
+        env:
+          GH_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+        run: |
+          if [[ -z "$GH_TOKEN" ]]; then
+            echo "::error::HOMEBREW_TAP_TOKEN is required to dispatch ShipWorthyAI/homebrew-tap formula updates"
+            exit 1
+          fi
+
+          gh workflow run update-formula.yml \
+            --repo ShipWorthyAI/homebrew-tap \
+            --ref main \
+            --field formula=insomniac \
+            --field tag="v${VERSION}" \
+            --field version="${VERSION}" \
+            --field repository=ShipWorthyAI/insomniac \
+            --field macos_artifact=insomniac-darwin-arm64.tar.gz \
+            --field request_id="${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+
+  packslip:
+    needs: [check-version, build-macos, release]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+
+    steps:
+      - name: Download release artifacts
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          name: insomniac-release-artifacts
+          path: dist
+
+      - name: Generate packslip manifest
+        env:
+          VERSION: ${{ needs.check-version.outputs.version }}
+        run: |
+          cat <<EOF > release.toml
+          [[artifact]]
+          path = "dist/insomniac-darwin-arm64.tar.gz"
+          bin = ["insomniac"]
+
+          [[artifact]]
+          path = "dist/Insomniac-${VERSION}-darwin-arm64.dmg"
+          bin = []
+          requires = { os_min = "11.0" }
+          EOF
+
+      - name: Sign packslip manifest
+        id: packslip
+        uses: jdx/packslip@9d5b1c469ba90d26b6dbd0a0162e84a95da524d5 # v1
+        with:
+          manifest: release.toml
+          artifacts: dist/insomniac-darwin-arm64.tar.gz dist/Insomniac-${{ needs.check-version.outputs.version }}-darwin-arm64.dmg
+          tag: v${{ needs.check-version.outputs.version }}
+          version: ${{ needs.check-version.outputs.version }}
+          commit: ${{ needs.check-version.outputs.release_ref }}
+          upload: false
+
+      - name: Upload packslip bundle
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: packslip-bundle
+          path: ${{ steps.packslip.outputs.bundle }}
+          if-no-files-found: error
+
+  publish-packslip:
+    needs: [check-version, release, packslip]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      VERSION: ${{ needs.check-version.outputs.version }}
+
+    steps:
+      - name: Download packslip bundle
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          name: packslip-bundle
+          path: packslip
+
+      - name: Upload packslip bundle to release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          test -f packslip/packslip.sigstore.json
+          gh release upload "v${VERSION}" packslip/packslip.sigstore.json \
+            --repo "$GITHUB_REPOSITORY" \
+            --clobber

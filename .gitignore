@@ -1,0 +1,24 @@
+# Rust build artifacts
+target/
+crates/*/target/
+
+# OS files
+.DS_Store
+
+# Logs
+*.log
+
+# Environment files
+.env
+.env.*
+
+# Local signing material
+certificates/*.p12
+certificates/*.pfx
+certificates/*.p8
+
+# IDE/editor settings
+.vscode/
+.idea/
+*.swp
+*~

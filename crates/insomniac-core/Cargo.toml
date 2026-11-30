@@ -1,0 +1,25 @@
+[package]
+name = "insomniac-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+authors.workspace = true
+publish = false
+readme = "../../README.md"
+description = "Core library for insomniac (C shim and shared logic)"
+links = "insomniac_cg"
+
+[dependencies]
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+libc = "0.2"
+rand = "0.8"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+core-graphics = "0.25"
+
+[build-dependencies]
+cc = "1"

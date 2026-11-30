@@ -1,0 +1,48 @@
+name: Feature Request
+description: Suggest an enhancement or new capability for Insomniac
+labels:
+  - enhancement
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for suggesting an improvement to Insomniac! Please share the problem you are trying to solve and how you envision it working.
+
+  - type: dropdown
+    id: component
+    attributes:
+      label: Component
+      description: Which part of Insomniac does this request apply to?
+      options:
+        - Menubar app
+        - CLI
+        - Both
+    validations:
+      required: true
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem / motivation
+      description: What problem, workflow gap, or limitation does this solve?
+      placeholder: "Describe the use case or pain point..."
+    validations:
+      required: true
+
+  - type: textarea
+    id: solution
+    attributes:
+      label: Proposed solution
+      description: Describe the behavior, CLI flag, config key, or menubar UX you would like to see.
+      placeholder: "Describe your proposed solution..."
+    validations:
+      required: true
+
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives or additional context
+      description: Any workarounds you currently use, alternatives considered, or related issues.
+      placeholder: "Optional context..."
+    validations:
+      required: false

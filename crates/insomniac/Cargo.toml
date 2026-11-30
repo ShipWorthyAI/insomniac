@@ -1,0 +1,23 @@
+[package]
+name = "insomniac"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+authors.workspace = true
+publish = false
+readme = "README.md"
+description = "macOS cursor blink utility (Rust implementation)"
+
+[[bin]]
+name = "insomniac"
+path = "src/main.rs"
+
+[dependencies]
+insomniac-core = { path = "../insomniac-core" }
+libc = "0.2"
+rand = "0.8"
+
+[dev-dependencies]
+chrono = { version = "0.4", features = ["clock"] }

@@ -1,0 +1,87 @@
+name: Bug Report
+description: Report a bug in the Insomniac CLI or menubar app
+labels:
+  - bug
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting a bug! Please fill out the details below so we can reproduce and investigate it quickly.
+
+        If you believe you have found a **security vulnerability**, please do not open a public issue — report it privately via [GitHub Security Advisories](https://github.com/ShipWorthyAI/insomniac/security/advisories/new).
+
+  - type: dropdown
+    id: component
+    attributes:
+      label: Component
+      description: Which part of Insomniac is affected?
+      options:
+        - Menubar app
+        - CLI
+        - Both
+        - Release / Packaging / Homebrew
+    validations:
+      required: true
+
+  - type: input
+    id: insomniac_version
+    attributes:
+      label: Insomniac version
+      description: Run `insomniac --version` or note the version from the DMG filename / release tag.
+      placeholder: "e.g., 0.1.0"
+    validations:
+      required: true
+
+  - type: input
+    id: macos_version
+    attributes:
+      label: macOS version
+      description: Found under Apple menu → About This Mac (or `sw_vers -productVersion`).
+      placeholder: "e.g., macOS 15.3"
+    validations:
+      required: true
+
+  - type: input
+    id: apple_silicon
+    attributes:
+      label: Apple Silicon chip
+      description: Insomniac targets Apple Silicon (`arm64`) Macs.
+      placeholder: "e.g., M1, M2 Pro, M3 Max, M4"
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: Include exact CLI flags, config file contents (sanitized), or menubar settings.
+      placeholder: |
+        1. Install or launch Insomniac...
+        2. Configure...
+        3. Observe...
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected_actual
+    attributes:
+      label: Expected vs. actual behavior
+      description: Describe what you expected to happen and what actually happened.
+      placeholder: |
+        **Expected:** ...
+        **Actual:** ...
+    validations:
+      required: true
+
+  - type: textarea
+    id: logs_permissions
+    attributes:
+      label: Logs & macOS permissions notes
+      description: |
+        Optional but very helpful:
+        - Output of `insomniac --status`
+        - Relevant lines from `~/Library/Logs/ai.shipworthy.insomniac/Insomniac.log` (for the menubar app) or `--verbose` stderr (for the CLI)
+        - Whether Insomniac or your terminal is enabled under **System Settings → Privacy & Security** (Accessibility / Input Monitoring)
+      placeholder: "Paste logs or permission notes here..."
+    validations:
+      required: false

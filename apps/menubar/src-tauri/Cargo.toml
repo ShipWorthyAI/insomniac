@@ -1,0 +1,28 @@
+[package]
+name = "insomniac-menubar"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+authors.workspace = true
+publish = false
+readme = "../README.md"
+description = "macOS menubar app for Insomniac"
+rust-version = "1.96"
+
+[lib]
+name = "insomniac_menubar_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+core-foundation = "0.10"
+insomniac-core = { path = "../../../crates/insomniac-core" }
+log = "0.4"
+tauri = { version = "2", features = ["tray-icon", "image-png"] }
+tauri-plugin-autostart = "2"
+tauri-plugin-log = "2"
+tauri-plugin-single-instance = "2"
