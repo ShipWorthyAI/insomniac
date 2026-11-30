@@ -1751,7 +1751,7 @@ dependencies = [
 
 [[package]]
 name = "insomniac"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "chrono",
  "insomniac-core",
@@ -1761,7 +1761,7 @@ dependencies = [
 
 [[package]]
 name = "insomniac-core"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "cc",
  "chrono",
@@ -1774,7 +1774,7 @@ dependencies = [
 
 [[package]]
 name = "insomniac-menubar"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "core-foundation",
  "insomniac-core",
