@@ -34,6 +34,27 @@ Verify that your local setup passes the full verification gate:
 mise run check
 ```
 
+## Workspace Layout
+
+```text
+insomniac/
+├── apps/
+│   └── menubar/                  # Tauri v2 macOS menubar app (insomniac-menubar)
+├── crates/
+│   ├── insomniac/                # CLI binary crate
+│   └── insomniac-core/           # Shared library (config, engine, blink, mouse, C shim)
+├── docs/
+│   └── CLI_CONTRACT.md           # CLI behavior specification
+├── scripts/
+│   ├── version.sh                # Workspace version check/update helper
+│   └── setup-github-release-secrets.sh
+├── .github/workflows/            # CI and signed release workflows
+├── Cargo.toml                    # Rust workspace manifest
+├── hk.pkl                        # hk linters, formatters, and pre-commit hook config
+├── mise.toml                     # Pinned tools and project tasks
+└── mise.lock                     # Locked tool checksums
+```
+
 ## Development Workflows
 
 ### CLI & core library
@@ -106,3 +127,41 @@ CI runs `mise run check` on every pull request via [`.github/workflows/ci.yml`](
 4. Update [`docs/CLI_CONTRACT.md`](docs/CLI_CONTRACT.md) and relevant READMEs if user-visible behavior changes.
 5. Run `mise run check` (and `mise exec -- cargo check -p insomniac-menubar` if touching the menubar app).
 6. Open a PR against `main` and complete the pull request checklist.
+
+## Maintainer Releases
+
+### Versioning
+
+`Cargo.toml` is the source repository's primary version surface, and `apps/menubar/src-tauri/tauri.conf.json` must match it. Use [`scripts/version.sh`](scripts/version.sh) instead of editing those files separately:
+
+```bash
+scripts/version.sh current
+scripts/version.sh check
+scripts/version.sh set 0.1.1
+```
+
+`scripts/version.sh set <version>` updates both manifests and refreshes `Cargo.lock`. `mise run check` enforces `mise run version-check` locally and in CI.
+
+### Release workflow & secrets
+
+[`.github/workflows/release.yml`](.github/workflows/release.yml) runs automatically when a version bump lands on `main` (re-running `mise run check` before packaging) and also supports manual `workflow_dispatch` runs on `main`. It:
+
+1. Builds the macOS arm64 CLI tarball (`insomniac-darwin-arm64.tar.gz`) and signed/notarized Apple Silicon DMG (`Insomniac-<version>-darwin-arm64.dmg`).
+2. Generates `checksums.txt`, keyless-signs a Sigstore Packslip bundle (`packslip.sigstore.json`), and emits GitHub Build Provenance attestations.
+3. Publishes all assets atomically to a GitHub Release on `ShipWorthyAI/insomniac`.
+4. Dispatches [`ShipWorthyAI/homebrew-tap`](https://github.com/ShipWorthyAI/homebrew-tap) to update the Homebrew formula.
+
+Signing, notarization, and tap-dispatch secrets live in the GitHub **`release`** Environment (or selected organization secrets):
+
+- `HOMEBREW_TAP_TOKEN` (write access to `ShipWorthyAI/homebrew-tap`)
+- `APPLE_DEVELOPER_ID_CERTIFICATE_BASE64`, `APPLE_DEVELOPER_ID_CERTIFICATE_PASSWORD`, `APPLE_KEYCHAIN_PASSWORD`
+- `APPLE_SIGNING_IDENTITY`, `APPLE_TEAM_ID`
+- `APPLE_API_ISSUER`, `APPLE_API_KEY`, `APPLE_API_PRIVATE_KEY_BASE64`
+
+To upload these secrets from local signing files placed in the gitignored [`certificates/`](certificates/README.md) directory:
+
+```bash
+scripts/setup-github-release-secrets.sh --env release
+```
+
+Packslip releases are signed by `.github/workflows/release.yml` on `main` (signer fingerprint `ps1_fu2xl7gwfjwz4ucqhhpzshptei`). Keep signing from this same workflow path so consumers pinning that fingerprint continue to accept future releases.
