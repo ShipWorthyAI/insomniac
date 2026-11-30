@@ -1,4 +1,24 @@
-# Insomniac
+<p align="center">
+  <img src="./docs/assets/insomniac-blink.gif" alt="Insomniac Icon" width="128" height="128" />
+</p>
+
+<h1 align="center">Insomniac</h1>
+
+<p align="center">
+  <strong>Keep your Mac awake by gently blinking the mouse cursor</strong>
+</p>
+
+<p align="center">
+  <a href="#install">Install</a> •
+  <a href="#menubar-app">Menubar App</a> •
+  <a href="#cli-usage">CLI Usage</a> •
+  <a href="#verify-release-artifacts">Verify Releases</a> •
+  <a href="./CONTRIBUTING.md">Contributing</a>
+</p>
+
+---
+
+## Overview
 
 Insomniac is a lightweight macOS utility that keeps your Mac awake by gently blinking the mouse cursor (1–2 px and back) at a configurable interval.
 
