@@ -44,20 +44,21 @@ Every GitHub Release on `ShipWorthyAI/insomniac` includes:
 - `packslip.sigstore.json` — Sigstore keyless-signed [Packslip](https://packslip.dev/) release bundle
 - GitHub Build Provenance attestations
 
-Verify downloaded artifacts with [Packslip](https://packslip.dev/):
+Verify downloaded artifacts with [Packslip](https://packslip.dev/) pinned to the official signer fingerprint (`ps1_fu2xl7gwfjwz4ucqhhpzshptei`):
 
 ```bash
-packslip verify packslip.sigstore.json --artifact Insomniac-<version>-darwin-arm64.dmg
-packslip verify packslip.sigstore.json --artifact insomniac-darwin-arm64.tar.gz
-```
-
-Once a Packslip-signed release is published, you can inspect and pin the signer fingerprint to enforce strict trust on future downloads:
-
-```bash
-packslip pin packslip.sigstore.json
 packslip verify packslip.sigstore.json \
   --artifact Insomniac-<version>-darwin-arm64.dmg \
-  --pin <signer-fingerprint>
+  --pin ps1_fu2xl7gwfjwz4ucqhhpzshptei
+packslip verify packslip.sigstore.json \
+  --artifact insomniac-darwin-arm64.tar.gz \
+  --pin ps1_fu2xl7gwfjwz4ucqhhpzshptei
+```
+
+You can also install the CLI directly with Packslip:
+
+```bash
+packslip install github.com/ShipWorthyAI/insomniac --pin ps1_fu2xl7gwfjwz4ucqhhpzshptei
 ```
 
 You can also verify GitHub Build Provenance attestations with the GitHub CLI and verify raw SHA-256 digests against `checksums.txt`:
@@ -248,7 +249,7 @@ Maintainers can upload these secrets from local signing files placed in the giti
 scripts/setup-github-release-secrets.sh --env release
 ```
 
-After publishing the first Packslip-signed release, run `packslip pin packslip.sigstore.json` and record the resulting `ps1_...` signer fingerprint in the verification section above so users can pin it directly.
+Packslip releases are signed by `.github/workflows/release.yml` on `main` (signer fingerprint `ps1_fu2xl7gwfjwz4ucqhhpzshptei`). Keep signing from this same workflow path so consumers pinning that fingerprint continue to accept future releases.
 
 Maintainers track internal work in `.backlog/` using Backlog.md; external contributors do not need `backlog` installed to file issues or submit pull requests.
 
