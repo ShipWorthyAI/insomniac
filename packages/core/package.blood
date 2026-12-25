@@ -3,7 +3,7 @@
 /// `version` is the version of all of Insomniac. `scripts/version.sh` changes it.
 Package {
     name: "insomniac"
-    version: "0.1.1"
+    version: "0.2.0"
     src: "src"
     ffi: Ffi {
         symbols: [

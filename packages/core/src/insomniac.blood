@@ -2,7 +2,7 @@
 namespace insomniac
 
 /// The version of all of Insomniac. `scripts/version.sh` changes it here and in `package.blood`.
-pub const VERSION: str = "0.1.1"
+pub const VERSION: str = "0.2.0"
 
 /// The folder in the user's home where the app and the command keep their files.
 priv const SUPPORT_DIR: str = "Library/Application Support/insomniac"
