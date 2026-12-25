@@ -1,0 +1,93 @@
+/// Blinks: moves the cursor a pixel or two and back, when the settings say so.
+namespace insomniac
+
+priv const SECOND_NS: u64 = 1_000_000_000
+/// How long to wait before looking again whether the user has gone idle.
+priv const IDLE_RECHECK_NS: u64 = SECOND_NS
+/// How long to wait before looking again whether the schedule allows a blink.
+priv const SCHEDULE_RECHECK_NS: u64 = 60 * SECOND_NS
+
+@derive(Copy, Eq, Show)
+pub struct Blink {
+    /// Where the cursor was, and is again.
+    pub from: Point
+    /// Where it went, or would have gone in a dry run.
+    pub to: Point
+    /// What was added to `from` before keeping `to` on the display.
+    pub dx: i32
+    pub dy: i32
+    /// Whether the cursor moved. It doesn't in a dry run.
+    pub moved: bool
+}
+
+/// Blinks once, whatever the schedule and the user are doing.
+pub fn blink(dry_run: bool) -> Blink needs { Desktop, std.sys.Random } fails { CursorError } {
+    let from = Desktop.cursor()?
+    let (dx, dy) = random_offset()
+    let bounds = Desktop.bounds_at(from)
+    let to = Point {
+        x: keep_between(from.x + dx.to_f64(), bounds.min.x, bounds.max.x)
+        y: keep_between(from.y + dy.to_f64(), bounds.min.y, bounds.max.y)
+    }
+    if !dry_run {
+        Desktop.move_cursor(to)?
+        Desktop.move_cursor(from)?
+    }
+    Blink { from, to, dx, dy, moved: !dry_run }
+}
+
+/// One or two pixels each way, left or right and up or down, all equally likely.
+priv fn random_offset() -> (i32, i32) needs { std.sys.Random } {
+    // Any offset will do if there are no random bytes.
+    let random = std.sys.Random.bytes(1) ?? [0]
+    let steps: [i32; 4] = [-2, -1, 1, 2]
+    (steps[random[0].to_u64() & 3], steps[(random[0].to_u64() >> 2) & 3])
+}
+
+priv fn keep_between(x: f64, min: f64, max: f64) -> f64 { std.f64.max(min, std.f64.min(x, max)) }
+
+/// Says when to blink. It has no thread or timer: the app and the command call `turn`, wait as long
+/// as it says, and call it again.
+@derive(Copy, Eq, Show)
+pub struct Engine {
+    /// The time from one blink to the next.
+    pub interval_ns: u64
+    priv dry_run: bool
+    priv idle_threshold_seconds: u32
+    priv schedule: Schedule
+}
+
+@derive(Copy, Eq, Show)
+pub struct Turn {
+    /// `.None` if the user is active or the schedule doesn't allow a blink now.
+    pub blink: Option<Blink>
+    /// How long to wait before the next turn.
+    pub wait_ns: u64
+}
+
+pub fn Engine.from_config(cfg: Config) -> Engine fails { ConfigError } {
+    cfg.validate()?
+    Engine {
+        interval_ns: cfg.interval_minutes.to_u64() * MINUTE_NS
+        dry_run: cfg.dry_run
+        idle_threshold_seconds: cfg.idle_threshold_seconds
+        schedule: Schedule.from_config(cfg)?
+    }
+}
+
+/// Blinks, unless something says to wait.
+pub fn Engine.turn(e: Engine) -> Turn needs { Desktop, std.sys.Random, std.sys.Clock } fails { CursorError } {
+    if e.user_is_active() { return Turn { blink: .None, wait_ns: IDLE_RECHECK_NS } }
+    if !e.schedule.allows(local_time()) { return Turn { blink: .None, wait_ns: SCHEDULE_RECHECK_NS } }
+    Turn { blink: .Some(blink(e.dry_run)?), wait_ns: e.interval_ns }
+}
+
+priv fn Engine.user_is_active(e: Engine) -> bool needs { Desktop } {
+    e.idle_threshold_seconds > 0 && Desktop.idle_seconds() < e.idle_threshold_seconds.to_f64()
+}
+
+/// The local time, or UTC if the system doesn't know the time zone.
+priv fn local_time() -> std.time.DateTime needs { std.sys.Clock } {
+    let now = std.sys.Clock.wall()
+    std.time.at_offset(now, std.sys.Clock.zone_offset(now) ?? 0)
+}

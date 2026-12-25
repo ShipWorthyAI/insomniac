@@ -1,0 +1,90 @@
+namespace insomniac
+
+test "without a file, or with a bad one, the counts are zero" {
+    provide { insomniac.fakes.Mac } {
+        let zero = Metrics { schema_version: 1 }
+        assert Metrics.load() == zero
+        insomniac.fakes.move_in()
+        assert Metrics.load() == zero
+        for text in ["", "{not json", "[]", "{\"total_blinks\": -1}", std.text.repeat(" ", MAX_METRICS_BYTES + 1)] {
+            insomniac.fakes.write_shared_file("metrics.json", text)?
+            assert Metrics.load() == zero
+        }
+    }
+}
+
+test "fields can be missing, and later versions can add some" {
+    provide { insomniac.fakes.Mac } {
+        insomniac.fakes.move_in()
+        insomniac.fakes.write_shared_file("metrics.json", "{\"total_blinks\":4,\"session_count\":2}")?
+        assert Metrics.load() == Metrics { schema_version: 1, total_blinks: 4, session_count: 2 }
+        insomniac.fakes.write_shared_file("metrics.json", "{\"schema_version\":7,\"total_blinks\":9,\"session_count\":3,\"future\":[1]}")?
+        assert Metrics.load() == Metrics { schema_version: 7, total_blinks: 9, session_count: 3 }
+    }
+}
+
+test "sessions and blinks are counted in the file" {
+    provide { insomniac.fakes.Mac } {
+        insomniac.fakes.move_in()
+        assert Metrics.record_session()? == Metrics { schema_version: 1, session_count: 1 }
+        assert Metrics.record_blink()? == Metrics { schema_version: 1, session_count: 1, total_blinks: 1 }
+        assert Metrics.record_blink()? == Metrics.load()
+        assert insomniac.fakes.shared_file("metrics.json") == """
+        {
+          "schema_version": 1,
+          "total_blinks": 2,
+          "session_count": 1
+        }
+
+        """
+    }
+}
+
+test "counts that another process adds stay" {
+    provide { insomniac.fakes.Mac } {
+        insomniac.fakes.move_in()
+        let _ = Metrics.record_session()?
+        insomniac.fakes.write_shared_file("metrics.json", "{\"schema_version\":1,\"total_blinks\":20,\"session_count\":6}")?
+        let metrics = Metrics.record_blink()?
+        assert (metrics.total_blinks, metrics.session_count) == (21, 6)
+        assert metrics.average_blinks_per_session() == 3.5
+    }
+}
+
+test "a count that's full stays full" {
+    provide { insomniac.fakes.Mac } {
+        insomniac.fakes.move_in()
+        insomniac.fakes.write_shared_file("metrics.json", "{\"total_blinks\":18446744073709551615,\"session_count\":1}")?
+        assert Metrics.record_blink()?.total_blinks == std.u64.MAX
+    }
+}
+
+test "the average without sessions is zero" {
+    assert Metrics {}.average_blinks_per_session() == 0.0
+    assert Metrics { total_blinks: 5, session_count: 2 }.average_blinks_per_session() == 2.5
+}
+
+test "without a home folder nothing can be counted" {
+    provide { insomniac.fakes.Mac } {
+        assert (try { let _ = Metrics.record_blink()?; "" } catch { e => "$e" }) == "HOME is not set"
+    }
+}
+
+test "writers at the same time never leave a broken file" {
+    provide { std.sys.SystemFs, std.sys.Env.Test, std.tasks.PoolTasks } {
+        let home = std.r#test.TempDir.new()?
+        defer std.r#test.TempDir.close(move home)?
+        std.sys.Env.TestControl.set("HOME", home.path())
+        let failures: u64 = 0
+        scope {
+            let writers = [fork { Metrics.record_session()? } for _ in 0..8]
+            for writer in move writers { if std.tasks.Task.join(move writer) is .Err(_) { failures += 1 } }
+        }
+        assert failures == 0
+        // They can miss each other's session, but the file always has a whole count.
+        let sessions = Metrics.load().session_count
+        assert sessions >= 1 && sessions <= 8
+        let names = [entry.name.clone() for entry in std.sys.Fs.list(home.join(SUPPORT_DIR))?]
+        assert names == ["metrics.json"]
+    }
+}

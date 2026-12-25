@@ -1,0 +1,77 @@
+namespace menubar
+
+test "the assertion types are the ones IOKit knows" {
+    assert SYSTEM_IDLE_ASSERTION == "PreventUserIdleSystemSleep"
+    assert DISPLAY_IDLE_ASSERTION == "PreventUserIdleDisplaySleep"
+}
+
+test "keeps the system awake when the display may sleep" {
+    provide { Power.Fake, AppLog.Capture } {
+        let keep_awake = KeepAwake {}
+        keep_awake.start(insomniac.Config {})?
+        assert PowerControl.acquired() == [(SYSTEM_IDLE_ASSERTION, ASSERTION_NAME)]
+        assert PowerControl.released() == []
+    }
+}
+
+test "keeps the display awake when it may not sleep" {
+    provide { Power.Fake, AppLog.Capture } {
+        let keep_awake = KeepAwake {}
+        keep_awake.start(insomniac.Config { allow_display_sleep: false })?
+        assert PowerControl.acquired() == [(DISPLAY_IDLE_ASSERTION, ASSERTION_NAME)]
+        assert PowerControl.released() == []
+    }
+}
+
+test "a dry run doesn't keep anything awake" {
+    provide { Power.Fake, AppLog.Capture } {
+        let keep_awake = KeepAwake {}
+        keep_awake.start(insomniac.Config { dry_run: true, allow_display_sleep: false })?
+        assert PowerControl.acquired() == []
+        keep_awake.stop()
+        assert PowerControl.released() == []
+    }
+}
+
+test "stopping releases the assertion once" {
+    provide { Power.Fake, AppLog.Capture } {
+        let keep_awake = KeepAwake {}
+        keep_awake.start(insomniac.Config {})?
+        keep_awake.stop()
+        keep_awake.stop()
+        assert PowerControl.released() == [10]
+    }
+}
+
+test "starting again replaces the assertion" {
+    provide { Power.Fake, AppLog.Capture } {
+        let keep_awake = KeepAwake {}
+        keep_awake.start(insomniac.Config {})?
+        keep_awake.start(insomniac.Config { allow_display_sleep: false })?
+        assert PowerControl.acquired()
+            == [(SYSTEM_IDLE_ASSERTION, ASSERTION_NAME), (DISPLAY_IDLE_ASSERTION, ASSERTION_NAME)]
+        assert PowerControl.released() == [10]
+    }
+}
+
+test "a refused assertion is reported, and there is nothing to release" {
+    provide { Power.Fake, AppLog.Capture } {
+        PowerControl.fail_acquire(-1)
+        let keep_awake = KeepAwake {}
+        let error: Option<PowerError> = try { keep_awake.start(insomniac.Config {})?; .None } catch { e => .Some(e) }
+        assert error == .Some(.Acquire(-1))
+        keep_awake.stop()
+        assert PowerControl.released() == []
+    }
+}
+
+test "a failed release is logged" {
+    provide { Power.Fake, AppLog.Capture } {
+        PowerControl.fail_release(-5)
+        let keep_awake = KeepAwake {}
+        keep_awake.start(insomniac.Config {})?
+        keep_awake.stop()
+        assert LogControl.lines()
+            == ["ERROR failed to release keep-awake assertion: keep-awake assertion release failed with IOReturn -5"]
+    }
+}

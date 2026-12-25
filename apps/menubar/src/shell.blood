@@ -1,0 +1,161 @@
+/// The menu bar and the run loop (`native/shell.m`), as the app sees them.
+///
+/// Every call, and every event the shell delivers, is on the main thread.
+namespace menubar
+
+/// What the shell tells the app about.
+@derive(Copy, Eq, Show)
+pub enum ShellEvent {
+    /// AppKit finished launching. Always the first event.
+    Launched
+    /// The user chose a menu item.
+    Chosen { item: MenuItem }
+    /// A second has passed since the last one, while ticking is on.
+    Tick
+    /// The delay given to `Shell.after` is over.
+    Elapsed { token: u64 }
+    /// The system is going to sleep. The shell has already allowed it.
+    WillSleep
+    /// The system and its devices are awake again.
+    DidWake
+    /// Someone opened the app again, and that copy has exited.
+    SecondLaunch
+    /// The process is about to exit. Always the last event.
+    Quitting
+}
+
+@derive(Copy, Eq, Show)
+pub enum TrayIcon { Inactive, Active, BlinkClosing, BlinkClosed, BlinkOpening }
+
+@derive(Copy, Eq, Show)
+pub enum RowKind {
+    /// Shown greyed out: a heading or a value.
+    Label
+    /// Can be chosen, and can show a check mark.
+    Action
+    /// Opens a submenu that later rows can name as their parent.
+    Submenu
+    Separator
+    /// Quits the app, with Command-Q.
+    Quit
+}
+
+pub service Shell default Shell.Live {
+    /// Adds the menu bar item with an empty menu.
+    fn show_tray(icon: TrayIcon, tooltip: str) fails { AppError };
+    /// Adds a row at the end of `parent`'s submenu, or of the menu itself for `.None`.
+    fn add_row(parent: Option<MenuItem>, item: MenuItem, kind: RowKind, title: str);
+    /// Puts a row into the menu itself, before the row now at `index`.
+    fn insert_row(index: u64, item: MenuItem, kind: RowKind, title: str);
+    /// Takes a row out of the menu. Its item can be added again.
+    fn remove_row(item: MenuItem);
+    fn set_title(item: MenuItem, title: str);
+    fn set_checked(item: MenuItem, checked: bool);
+    fn set_icon(icon: TrayIcon);
+    /// Turns `Tick` on or off. Turning it on starts a new second.
+    fn set_ticking(on: bool);
+    /// Delivers `Elapsed` with `token` once, `delay_ms` from now.
+    fn after(delay_ms: u64, token: u64);
+    /// Starts `WillSleep` and `DidWake`, until the process exits.
+    fn watch_power() fails { AppError };
+    /// Quits as if the user had, after the current event is handled.
+    fn quit();
+}
+
+/// The exported functions of `native/shell.m`. `native/shell.h` documents them.
+extern service ShellSys {
+    fn run(on_event: std.ffi.CFn<fn(u64, u32, u64) -> ()>, app: u64) = "insomniac_shell_run"
+    @c_symbol("insomniac_menubar_on_event")
+    fn on_event_symbol() -> std.ffi.CFn<fn(u64, u32, u64) -> ()>
+    fn show_tray(icon: u32, tooltip: [u8]) -> i32 = "insomniac_shell_show_tray"
+    fn add_row(parent: u64, item: u64, kind: u32, title: [u8]) = "insomniac_shell_add_row"
+    fn insert_row(index: u64, item: u64, kind: u32, title: [u8]) = "insomniac_shell_insert_row"
+    fn remove_row(item: u64) = "insomniac_shell_remove_row"
+    fn set_title(item: u64, title: [u8]) = "insomniac_shell_set_title"
+    fn set_checked(item: u64, checked: u32) = "insomniac_shell_set_checked"
+    fn set_icon(icon: u32) = "insomniac_shell_set_icon"
+    fn set_ticking(on: u32) = "insomniac_shell_set_ticking"
+    fn after(delay_ms: u64, token: u64) = "insomniac_shell_after"
+    fn watch_power() -> i32 = "insomniac_shell_watch_power"
+    fn accept_launches(listener: i32) = "insomniac_shell_accept_launches"
+    fn quit() = "insomniac_shell_quit"
+    fn acquire_assertion(kind: [u8], name: [u8], mut out: CAssertion) -> i32 = "insomniac_shell_acquire_assertion"
+    fn release_assertion(id: u32) -> i32 = "insomniac_shell_release_assertion"
+}
+
+@repr(C) @derive(Copy)
+priv struct CAssertion { id: u32 }
+
+/// The numbers `native/shell.h` gives events, rows and icons.
+pub const EVENT_LAUNCHED: u32 = 1
+pub const EVENT_CHOSEN: u32 = 2
+pub const EVENT_TICK: u32 = 3
+pub const EVENT_ELAPSED: u32 = 4
+pub const EVENT_WILL_SLEEP: u32 = 5
+pub const EVENT_DID_WAKE: u32 = 6
+pub const EVENT_SECOND_LAUNCH: u32 = 7
+pub const EVENT_QUITTING: u32 = 8
+
+pub fn RowKind.code(kind: RowKind) -> u32 {
+    match kind { .Label => 1, .Action => 2, .Submenu => 3, .Separator => 4, .Quit => 5 }
+}
+
+pub fn TrayIcon.code(icon: TrayIcon) -> u32 {
+    match icon { .Inactive => 1, .Active => 2, .BlinkClosing => 3, .BlinkClosed => 4, .BlinkOpening => 5 }
+}
+
+/// The event the shell means by `kind` and `value`, or `.None` for one this app doesn't know.
+pub fn ShellEvent.from_code(kind: u32, value: u64) -> Option<ShellEvent> {
+    match kind {
+        EVENT_LAUNCHED => .Some(.Launched),
+        EVENT_CHOSEN => match MenuItem.from_code(value) {
+            .Some(item) => .Some(.Chosen(item)),
+            .None => .None,
+        },
+        EVENT_TICK => .Some(.Tick),
+        EVENT_ELAPSED => .Some(.Elapsed(value)),
+        EVENT_WILL_SLEEP => .Some(.WillSleep),
+        EVENT_DID_WAKE => .Some(.DidWake),
+        EVENT_SECOND_LAUNCH => .Some(.SecondLaunch),
+        EVENT_QUITTING => .Some(.Quitting),
+        _ => .None,
+    }
+}
+
+pub layer Shell.Live: Shell needs { ShellSys } {
+    fn show_tray(icon: TrayIcon, tooltip: str) fails { AppError } {
+        if ShellSys.show_tray(icon.code(), tooltip) != 0 {
+            fail AppError { message: "tray images are missing from the app bundle" }
+        }
+    }
+    fn add_row(parent: Option<MenuItem>, item: MenuItem, kind: RowKind, title: str) {
+        let parent_code: u64 = if parent is .Some(submenu) { submenu.code() } else { 0 }
+        ShellSys.add_row(parent_code, item.code(), kind.code(), title)
+    }
+    fn insert_row(index: u64, item: MenuItem, kind: RowKind, title: str) {
+        ShellSys.insert_row(index, item.code(), kind.code(), title)
+    }
+    fn remove_row(item: MenuItem) { ShellSys.remove_row(item.code()) }
+    fn set_title(item: MenuItem, title: str) { ShellSys.set_title(item.code(), title) }
+    fn set_checked(item: MenuItem, checked: bool) { ShellSys.set_checked(item.code(), if checked { 1 } else { 0 }) }
+    fn set_icon(icon: TrayIcon) { ShellSys.set_icon(icon.code()) }
+    fn set_ticking(on: bool) { ShellSys.set_ticking(if on { 1 } else { 0 }) }
+    fn after(delay_ms: u64, token: u64) { ShellSys.after(delay_ms, token) }
+    fn watch_power() fails { AppError } {
+        if ShellSys.watch_power() != 0 { fail AppError { message: "IORegisterForSystemPower failed" } }
+    }
+    fn quit() { ShellSys.quit() }
+}
+
+pub layer Power.Live: Power needs { ShellSys } {
+    fn acquire(kind: str, name: str) -> u32 fails { PowerError } {
+        let assertion = CAssertion { id: 0 }
+        let code = ShellSys.acquire_assertion(kind, name, mut assertion)
+        if code != 0 { fail PowerError.Acquire(code) }
+        assertion.id
+    }
+    fn release(id: u32) fails { PowerError } {
+        let code = ShellSys.release_assertion(id)
+        if code != 0 { fail PowerError.Release(code) }
+    }
+}

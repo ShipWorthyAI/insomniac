@@ -1,0 +1,5 @@
+/// Insomniac: the core, the command line and the macOS menu bar app.
+Workspace {
+    members: ["packages/core", "packages/cli", "apps/menubar"]
+    toolchain: "0.0.23"
+}

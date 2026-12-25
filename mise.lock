@@ -2,10 +2,40 @@
 
 lockfile_version = 4
 
-[[tools."cargo:tauri-cli"]]
-version = "2.12.6"
-backend = "cargo:tauri-cli"
-specifiers = ["2.12.6"]
+[[tools."github:anomalyco/blood"]]
+version = "0.0.23"
+backend = "github:anomalyco/blood"
+specifiers = ["0.0.23"]
+
+[tools."github:anomalyco/blood"."platforms.linux-arm64"]
+checksum = "sha256:d91624e00ac7560d213b17b6e0e44bd147710971a15a4fbd6985bf6efb506d7e"
+url = "https://github.com/anomalyco/blood/releases/download/v0.0.23/blood-0.0.23-linux-arm64.tar.gz"
+url_api = "https://api.github.com/repos/anomalyco/blood/releases/assets/939563421"
+provenance = "github-attestations"
+
+[tools."github:anomalyco/blood"."platforms.linux-arm64-musl"]
+checksum = "sha256:d91624e00ac7560d213b17b6e0e44bd147710971a15a4fbd6985bf6efb506d7e"
+url = "https://github.com/anomalyco/blood/releases/download/v0.0.23/blood-0.0.23-linux-arm64.tar.gz"
+url_api = "https://api.github.com/repos/anomalyco/blood/releases/assets/939563421"
+provenance = "github-attestations"
+
+[tools."github:anomalyco/blood"."platforms.linux-x64"]
+checksum = "sha256:22bc7b4896607dfc0d69dab91db54416b94367b81646e77d12054f682866ec9a"
+url = "https://github.com/anomalyco/blood/releases/download/v0.0.23/blood-0.0.23-linux-x86_64.tar.gz"
+url_api = "https://api.github.com/repos/anomalyco/blood/releases/assets/939563426"
+provenance = "github-attestations"
+
+[tools."github:anomalyco/blood"."platforms.linux-x64-musl"]
+checksum = "sha256:22bc7b4896607dfc0d69dab91db54416b94367b81646e77d12054f682866ec9a"
+url = "https://github.com/anomalyco/blood/releases/download/v0.0.23/blood-0.0.23-linux-x86_64.tar.gz"
+url_api = "https://api.github.com/repos/anomalyco/blood/releases/assets/939563426"
+provenance = "github-attestations"
+
+[tools."github:anomalyco/blood"."platforms.macos-arm64"]
+checksum = "sha256:f211878a859e2c230a952092a10b07979783afc18d68ab321f4ea927c3e34355"
+url = "https://github.com/anomalyco/blood/releases/download/v0.0.23/blood-0.0.23-macos-arm64.tar.gz"
+url_api = "https://api.github.com/repos/anomalyco/blood/releases/assets/939563416"
+provenance = "github-attestations"
 
 [[tools.hk]]
 version = "2.14.0"
@@ -100,6 +130,7 @@ repository_ids = { repository = "1404951382" }
 version = "0.33.1"
 backend = "aqua:apple/pkl"
 specifiers = ["0.33.1"]
+unsupported_platforms = ["macos-x64"]
 
 [tools.pkl."platforms.linux-arm64"]
 checksum = "sha256:4a752096dab13d7432e1f0a4f1219833df95e1e36ce0b8d424b0edb2cd5436f9"
@@ -136,11 +167,6 @@ checksum = "sha256:b1da686befc4ce4d92fe81bd2892e7457a505328313380010c4791c7f68d7
 checksum_source = "mise-versions"
 url = "https://github.com/apple/pkl/releases/download/0.33.1/pkl-windows-amd64.exe"
 url_api = "https://api.github.com/repos/apple/pkl/releases/assets/764390372"
-
-[[tools.rust]]
-version = "1.100.1"
-backend = "core:rust"
-specifiers = ["1.100.1"]
 
 [[tools.shellcheck]]
 version = "0.11.0"

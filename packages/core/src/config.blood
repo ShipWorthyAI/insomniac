@@ -1,0 +1,254 @@
+/// The settings, and the files they come from. `docs/CLI_CONTRACT.md` describes the file formats.
+namespace insomniac
+
+/// The longest interval whose nanoseconds fit in a `u64`.
+pub const MAX_INTERVAL_MINUTES: u32 = 307_445_734
+
+priv const MINUTE_NS: u64 = 60_000_000_000
+
+@derive(Eq, Show)
+pub struct Config {
+    pub interval_minutes: u32 = 3
+    /// Go through the motions without moving the cursor.
+    pub dry_run: bool = false
+    pub verbose: bool = false
+    /// Only the app uses this. The command doesn't hold the display awake.
+    pub allow_display_sleep: bool = true
+    /// Don't blink within this many seconds of the user's last input. 0 turns that off.
+    pub idle_threshold_seconds: u32 = 0
+    /// When blinking may start and must end each day, as `HH:MM`. Both are set or neither is.
+    pub schedule_start: Option<str> = .None
+    pub schedule_end: Option<str> = .None
+    /// The days with a schedule, as `Schedule.from_config` reads them. `.None` is every day.
+    pub schedule_weekdays: Option<str> = .None
+}
+
+/// The settings that a file or the command line gives. `.None` leaves the setting as it is.
+@derive(Eq, Show)
+pub struct Overrides {
+    pub interval_minutes: Option<u32> = .None
+    pub dry_run: Option<bool> = .None
+    pub verbose: Option<bool> = .None
+    pub allow_display_sleep: Option<bool> = .None
+    pub idle_threshold_seconds: Option<u32> = .None
+    pub schedule_start: Option<str> = .None
+    pub schedule_end: Option<str> = .None
+    pub schedule_weekdays: Option<str> = .None
+}
+
+@derive(Copy, Eq, Show)
+pub enum Format { Json, Toml, Yaml }
+
+@derive(Eq)
+pub enum ConfigError {
+    UnknownConfigFormat
+    InvalidInterval
+    InvalidNumber
+    InvalidBoolean
+    MalformedConfigLine
+    UnknownConfigKey { key: str }
+    Io
+    JsonParse
+    UnknownField
+    InvalidSchedule
+}
+
+/// Shows the name that the command prints.
+impl std.Show for ConfigError {
+    fn show(e: ConfigError, mut out: str) {
+        match e {
+            .UnknownConfigFormat => out.push("UnknownConfigFormat"),
+            .InvalidInterval => out.push("InvalidInterval"),
+            .InvalidNumber => out.push("InvalidNumber"),
+            .InvalidBoolean => out.push("InvalidBoolean"),
+            .MalformedConfigLine => out.push("MalformedConfigLine"),
+            .UnknownConfigKey(key) => out.push("UnknownConfigKey: $key"),
+            .Io => out.push("Io"),
+            .JsonParse => out.push("JsonParse"),
+            .UnknownField => out.push("UnknownField"),
+            .InvalidSchedule => out.push("InvalidSchedule"),
+        }
+    }
+}
+
+/// `base` with the settings that `over` gives.
+pub fn Config.with_overrides(base: Config, over: Overrides) -> Config {
+    Config {
+        interval_minutes: over.interval_minutes ?? base.interval_minutes
+        dry_run: over.dry_run ?? base.dry_run
+        verbose: over.verbose ?? base.verbose
+        allow_display_sleep: over.allow_display_sleep ?? base.allow_display_sleep
+        idle_threshold_seconds: over.idle_threshold_seconds ?? base.idle_threshold_seconds
+        schedule_start: if over.schedule_start is .None { base.schedule_start.clone() } else { over.schedule_start.clone() }
+        schedule_end: if over.schedule_end is .None { base.schedule_end.clone() } else { over.schedule_end.clone() }
+        schedule_weekdays: if over.schedule_weekdays is .None {
+            base.schedule_weekdays.clone()
+        } else {
+            over.schedule_weekdays.clone()
+        }
+    }
+}
+
+pub fn Config.validate(cfg: Config) fails { ConfigError } {
+    if cfg.interval_minutes == 0 || cfg.interval_minutes > MAX_INTERVAL_MINUTES { fail .InvalidInterval }
+    let _ = Schedule.from_config(cfg)?
+}
+
+/// Where the app keeps its settings. The command reads this file only if it's told to.
+pub fn config_path() -> str needs { std.sys.Env } fails { FileError } { support_file("config.json")? }
+
+/// The app's settings: the defaults if the file at `path` is missing or can't be read.
+pub fn Config.load(path: str) -> Config needs { std.sys.Fs } fails { ConfigError } {
+    let over = try { Overrides.load(path)? } catch { ConfigError.Io => Overrides {}, _ => ? }
+    let cfg = Config {}.with_overrides(over)
+    cfg.validate()?
+    cfg
+}
+
+/// The settings as `config.json` has them.
+@derive(std.Json)
+priv struct SavedConfig {
+    interval: u32
+    dry_run: bool
+    verbose: bool
+    allow_display_sleep: bool
+    idle_threshold_seconds: u32
+    @std.Json(omit_empty: true) schedule_start: Option<str>
+    @std.Json(omit_empty: true) schedule_end: Option<str>
+    @std.Json(omit_empty: true) schedule_weekdays: Option<str>
+}
+
+/// Saves settings that are valid. A file with others stays as it is.
+pub fn Config.save(cfg: Config, path: str) needs { std.sys.Fs } fails { ConfigError } {
+    cfg.validate()?
+    let saved = SavedConfig {
+        interval: cfg.interval_minutes
+        dry_run: cfg.dry_run
+        verbose: cfg.verbose
+        allow_display_sleep: cfg.allow_display_sleep
+        idle_threshold_seconds: cfg.idle_threshold_seconds
+        schedule_start: cfg.schedule_start.clone()
+        schedule_end: cfg.schedule_end.clone()
+        schedule_weekdays: cfg.schedule_weekdays.clone()
+    }
+    try {
+        make_parent(path)?
+        // Writes into a file that's there, which may be a link to where the user keeps it.
+        let file = std.sys.Fs.open(path, .Truncate)?
+        defer std.sys.Fs.close(move file)?
+        std.sys.Fs.write_all(file, std.json.encode_pretty(saved))?
+    } catch { std.sys.IoError { .. } => fail ConfigError.Io }
+}
+
+/// The settings in the file at `path`, whose extension says what format it has.
+pub fn Overrides.load(path: str) -> Overrides needs { std.sys.Fs } fails { ConfigError } {
+    let format: Format = match std.path.extension(path) ?? "" {
+        "json" => .Json,
+        "toml" => .Toml,
+        "yaml" | "yml" => .Yaml,
+        _ => fail ConfigError.UnknownConfigFormat,
+    }
+    let text = try { std.sys.Fs.read_text(path)? } catch { _ => fail ConfigError.Io }
+    Overrides.parse(text, format)?
+}
+
+pub fn Overrides.parse(text: str, format: Format) -> Overrides fails { ConfigError } {
+    match format {
+        .Json => parse_json(text)?,
+        .Toml => parse_lines(text, "=")?,
+        .Yaml => parse_lines(text, ":")?,
+    }
+}
+
+@derive(std.Json)
+@std.Json(deny_unknown_fields: true)
+priv struct JsonOverrides {
+    interval: Option<u32> = .None
+    interval_minutes: Option<u32> = .None
+    dry_run: Option<bool> = .None
+    verbose: Option<bool> = .None
+    allow_display_sleep: Option<bool> = .None
+    idle_threshold_seconds: Option<u32> = .None
+    schedule_start: Option<str> = .None
+    schedule_end: Option<str> = .None
+    schedule_weekdays: Option<str> = .None
+}
+
+priv fn parse_json(text: str) -> Overrides fails { ConfigError } {
+    let given = try { std.json.decode<JsonOverrides>(text)? } catch {
+        std.json.Bad { expected, .. } => {
+            if expected == "a known field" { fail ConfigError.UnknownField } else { fail ConfigError.JsonParse }
+        }
+    }
+    Overrides {
+        interval_minutes: if given.interval_minutes is .None { given.interval } else { given.interval_minutes }
+        dry_run: given.dry_run
+        verbose: given.verbose
+        allow_display_sleep: given.allow_display_sleep
+        idle_threshold_seconds: given.idle_threshold_seconds
+        schedule_start: given.schedule_start.clone()
+        schedule_end: given.schedule_end.clone()
+        schedule_weekdays: given.schedule_weekdays.clone()
+    }
+}
+
+/// Reads the part of TOML and YAML that a flat list of settings needs: a key and a value on each
+/// line, with `separator` between them.
+priv fn parse_lines(text: str, separator: str) -> Overrides fails { ConfigError } {
+    let over = Overrides {}
+    for raw in text.lines() {
+        let whole = std.text.trim_matches(raw, " \t\r")
+        if whole.starts_with("---") { continue }
+        let line = std.text.trim_matches(without_comment(whole), " \t")
+        if line.is_empty() { continue }
+        let parts = std.text.split_once(line, separator) catch { std.NotFound { .. } => fail ConfigError.MalformedConfigLine }
+        let value = without_quotes(std.text.trim_matches(parts.after, " \t"))
+        set_override(mut over, std.text.trim_matches(parts.before, " \t"), value)?
+    }
+    over
+}
+
+priv fn without_comment(line: str) -> str {
+    let bytes: [u8] = line
+    for i in 0..bytes.len() {
+        if bytes[i] == '#' || bytes[i] == ';' { return line[0..i].clone() }
+    }
+    line.clone()
+}
+
+/// Takes off one pair of matching quotes.
+priv fn without_quotes(value: str) -> str {
+    for quote in ["\"", "'"] {
+        if value.len() >= 2 && value.starts_with(quote) && value.ends_with(quote) {
+            return value[1..value.len() - 1].clone()
+        }
+    }
+    value.clone()
+}
+
+priv fn set_override(mut over: Overrides, key: str, value: str) fails { ConfigError } {
+    match std.text.ascii_lower_str(key) {
+        "interval" | "interval_minutes" => over.interval_minutes = .Some(parse_number(value)?),
+        "dry_run" | "dry-run" => over.dry_run = .Some(parse_boolean(value)?),
+        "verbose" => over.verbose = .Some(parse_boolean(value)?),
+        "allow_display_sleep" | "allow-display-sleep" => over.allow_display_sleep = .Some(parse_boolean(value)?),
+        "idle_threshold" | "idle_threshold_seconds" => over.idle_threshold_seconds = .Some(parse_number(value)?),
+        "schedule_start" => over.schedule_start = .Some(value.clone()),
+        "schedule_end" => over.schedule_end = .Some(value.clone()),
+        "schedule_weekdays" => over.schedule_weekdays = .Some(value.clone()),
+        _ => fail ConfigError.UnknownConfigKey(key.clone()),
+    }
+}
+
+priv fn parse_number(value: str) -> u32 fails { ConfigError } {
+    let .Some(n) = parse_digits(value) else { fail .InvalidNumber }
+    n
+}
+
+priv fn parse_boolean(value: str) -> bool fails { ConfigError } {
+    match std.text.ascii_lower_str(value) {
+        "true" | "yes" | "on" => true,
+        "false" | "no" | "off" => false,
+        _ => fail ConfigError.InvalidBoolean,
+    }
+}

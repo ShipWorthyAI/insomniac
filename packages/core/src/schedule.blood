@@ -1,0 +1,78 @@
+/// The hours and days on which the cursor may blink.
+namespace insomniac
+
+@derive(Copy, Eq, Show)
+pub struct Schedule {
+    /// When blinking starts and ends, in minutes after midnight. `.None` is all day, every day.
+    priv hours: Option<(u32, u32)> = .None
+    /// A bit for each day, from 1 for Monday to 64 for Sunday. 0 is every day.
+    priv weekdays: u32 = 0
+}
+
+pub fn Schedule.from_config(cfg: Config) -> Schedule fails { ConfigError } {
+    let weekdays = parse_weekdays(cfg.schedule_weekdays ?? "")?
+    match (cfg.schedule_start, cfg.schedule_end) {
+        (.Some(start), .Some(end)) => {
+            Schedule { hours: .Some((parse_time_of_day(start)?, parse_time_of_day(end)?)), weekdays }
+        }
+        (.None, .None) => Schedule { hours: .None, weekdays },
+        _ => fail ConfigError.InvalidSchedule,
+    }
+}
+
+/// Whether the cursor may blink at the local time `now`. The end isn't part of the schedule, and an
+/// end before the start is on the next day. The weekday is always that of `now`.
+pub fn Schedule.allows(s: Schedule, now: std.time.DateTime) -> bool {
+    let .Some((start, end)) = s.hours else { return true }
+    let today = weekday_bit(std.time.weekday(now.date))
+    if s.weekdays != 0 && (s.weekdays & today) == 0 { return false }
+    let minute = now.time.hour.to_u32() * 60 + now.time.minute.to_u32()
+    if start <= end { minute >= start && minute < end } else { minute >= start || minute < end }
+}
+
+/// Reads `HH:MM`, on a 24-hour clock, as minutes after midnight.
+priv fn parse_time_of_day(text: str) -> u32 fails { ConfigError } {
+    let time = std.text.split_once(std.text.trim(text), ":") catch { std.NotFound { .. } => fail ConfigError.InvalidSchedule }
+    if time.before.len() != 2 || time.after.len() != 2 { fail .InvalidSchedule }
+    let (.Some(hour), .Some(minute)) = (parse_digits(time.before), parse_digits(time.after)) else {
+        fail .InvalidSchedule
+    }
+    if hour > 23 || minute > 59 { fail .InvalidSchedule }
+    hour * 60 + minute
+}
+
+/// Reads names with commas between them, or the bits as a number.
+priv fn parse_weekdays(text: str) -> u32 fails { ConfigError } {
+    let days = std.text.trim(text)
+    if days.is_empty() { return 0 }
+    if parse_digits(days) is .Some(bits) {
+        if bits == 0 || bits > 127 { fail .InvalidSchedule }
+        return bits
+    }
+    let bits: u32 = 0
+    for part in days.split(",") {
+        let name = std.text.ascii_lower_str(std.text.trim(part))
+        if !name.is_empty() { bits = bits | named_days(name)? }
+    }
+    if bits == 0 { fail .InvalidSchedule }
+    bits
+}
+
+priv fn named_days(name: str) -> u32 fails { ConfigError } {
+    match name {
+        "mon" | "monday" => 1,
+        "tue" | "tuesday" => 2,
+        "wed" | "wednesday" => 4,
+        "thu" | "thursday" => 8,
+        "fri" | "friday" => 16,
+        "sat" | "saturday" => 32,
+        "sun" | "sunday" => 64,
+        "weekdays" => 31,
+        "weekends" => 96,
+        _ => fail ConfigError.InvalidSchedule,
+    }
+}
+
+priv fn weekday_bit(day: std.time.Weekday) -> u32 {
+    match day { .Mon => 1, .Tue => 2, .Wed => 4, .Thu => 8, .Fri => 16, .Sat => 32, .Sun => 64 }
+}

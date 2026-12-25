@@ -1,0 +1,21 @@
+/// The command's log, on standard error.
+namespace insomniac.cli
+
+@derive(Copy)
+pub struct Log {
+    /// Whether to show debug lines.
+    verbose: bool
+    color: bool
+}
+
+pub fn Log.error(l: Log, message: str) needs { std.sys.Stdio } { l.write("ERROR", "\x1b[31m", message) }
+
+pub fn Log.info(l: Log, message: str) needs { std.sys.Stdio } { l.write("INFO", "\x1b[32m", message) }
+
+pub fn Log.debug(l: Log, message: str) needs { std.sys.Stdio } {
+    if l.verbose { l.write("DEBUG", "\x1b[36m", message) }
+}
+
+priv fn Log.write(l: Log, level: str, color: str, message: str) needs { std.sys.Stdio } {
+    std.sys.Stdio.eprintln(if l.color { "$color$level\x1b[0m $message" } else { "$level $message" })
+}

@@ -1,0 +1,160 @@
+/// The `insomniac` command. `docs/CLI_CONTRACT.md` specifies what it does.
+namespace insomniac.cli
+
+/// Everything that the command touches.
+pub bundle Outside = {
+    insomniac.Desktop, std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio, std.sys.Clock, std.sys.Random,
+    std.sys.Signals
+}
+
+/// macOS refuses to wait for years at once, which is how long an interval can be.
+priv const LONGEST_WAIT_NS: u64 = 3_600_000_000_000
+
+/// Why the command gives up: the name it prints, and more if there's more to say.
+priv struct Failure { message: str }
+
+pub fn main() -> u8 {
+    provide { insomniac.Desktop.Live, std.sys.Host } { run(std.os.args()) }
+}
+
+/// Does what `args` ask for and returns the exit code.
+pub fn run(args: [str]) -> u8 needs { Outside } {
+    try {
+        let command = Command.parse(args) catch { e => fail Failure { message: "$e\n$HELP" } }
+        if command.help {
+            print(HELP)?
+        } else if command.version {
+            print("insomniac ${insomniac.VERSION}\n")?
+        } else {
+            let cfg = command.config() catch { e => fail Failure { message: "$e" } }
+            let engine = insomniac.Engine.from_config(cfg) catch { e => fail Failure { message: explain(e) } }
+            if command.status {
+                print_status(cfg)?
+            } else {
+                let log = Log { verbose: cfg.verbose, color: std.sys.Stdio.is_tty(2) }
+                if command.once { run_once(cfg, log)? } else { run_until_stopped(cfg, engine, log)? }
+            }
+        }
+        0
+    } catch {
+        Failure { message } => {
+            std.sys.Stdio.eprintln("Error: ${std.text.trim_end(message)}")
+            1
+        }
+    }
+}
+
+priv fn print(text: str) needs { std.sys.Stdio } fails { Failure } {
+    std.sys.Stdio.write_out(text) catch { std.sys.IoError { .. } => fail Failure { message: "Io" } }
+}
+
+priv fn explain(e: insomniac.ConfigError) -> str {
+    if e == .InvalidInterval { return "$e: interval must be between 1 and ${insomniac.MAX_INTERVAL_MINUTES} minutes" }
+    "$e"
+}
+
+priv fn starting(cfg: insomniac.Config) -> str {
+    "Starting insomniac (interval=${cfg.interval_minutes}m dry_run=${cfg.dry_run} verbose=${cfg.verbose}"
+}
+
+/// Blinks once, now, whatever the schedule and the user are doing.
+priv fn run_once(cfg: insomniac.Config, log: Log) needs { Outside } fails { Failure } {
+    log.info("${starting(cfg)} once=true)")
+    count_session(log)
+    let blink = insomniac.blink(cfg.dry_run) catch { e => fail Failure { message: "$e" } }
+    report(blink, log)
+}
+
+/// Blinks until SIGINT or SIGTERM.
+priv fn run_until_stopped(cfg: insomniac.Config, engine: insomniac.Engine, log: Log) needs { Outside } fails { Failure } {
+    log.info("${starting(cfg)})")
+    let signals = std.sys.Signals.open([.Int, .Term]) catch { std.sys.IoError { .. } => fail no_signals() }
+    defer std.sys.Signals.close(move signals) catch { e => log.debug("failed to stop watching signals: $e") }
+    count_session(log)
+    announce(cfg, engine, log)
+    defer withdraw(log)
+    while true {
+        let turn = engine.turn() catch { e => fail Failure { message: "$e" } }
+        if turn.blink is .Some(blink) {
+            report(blink, log)
+            announce(cfg, engine, log)
+        }
+        if stops_within(turn.wait_ns, signals)? { break }
+    }
+    log.info("Shutting down.")
+}
+
+priv fn no_signals() -> Failure { Failure { message: "SignalInstallFailed" } }
+
+/// Waits for `ns` nanoseconds, or until a signal arrives, and says whether one did.
+priv fn stops_within(ns: u64, signals: std.sys.SignalWatcher) -> bool
+    needs { std.sys.Signals, std.sys.Clock } fails { Failure }
+{
+    let end = std.u64.saturating_add(std.sys.Clock.now(), ns)
+    let now = std.sys.Clock.now()
+    while now < end {
+        let step = std.num.min(end - now, LONGEST_WAIT_NS)
+        let signal = std.sys.Signals.wait(signals, .Some(step)) catch { std.sys.IoError { .. } => fail no_signals() }
+        if signal is .Some(_) { return true }
+        now = std.sys.Clock.now()
+    }
+    false
+}
+
+/// Logs a blink, and counts it if the cursor moved.
+priv fn report(blink: insomniac.Blink, log: Log) needs { std.sys.Stdio, std.sys.Fs, std.sys.Env } {
+    let what = if blink.moved { "Blinked cursor" } else { "Dry run: would blink cursor" }
+    log.info("$what by (${blink.dx},${blink.dy}) px")
+    log.debug("Cursor from ${place(blink.from)} to ${place(blink.to)}")
+    if !blink.moved { return }
+    try { let _ = insomniac.Metrics.record_blink()? } catch { e => log.error("failed to persist blink metrics: $e") }
+}
+
+priv fn place(p: insomniac.Point) -> str { "(${two_decimals(p.x)},${two_decimals(p.y)})" }
+
+priv fn two_decimals(x: f64) -> str { std.text.fmt_f64_fixed_ties_even(x, 2) }
+
+priv fn count_session(log: Log) needs { std.sys.Stdio, std.sys.Fs, std.sys.Env } {
+    try { let _ = insomniac.Metrics.record_session()? } catch { e => log.error("failed to persist session metrics: $e") }
+}
+
+/// Tells `insomniac --status` about the session, which goes on if that doesn't work.
+priv fn announce(cfg: insomniac.Config, engine: insomniac.Engine, log: Log) needs { Outside } {
+    insomniac.RunningSession.announce(cfg, engine.interval_ns) catch {
+        e => log.debug("failed to write the status file: $e")
+    }
+}
+
+priv fn withdraw(log: Log) needs { Outside } {
+    insomniac.RunningSession.withdraw() catch { e => log.debug("failed to remove the status file: $e") }
+}
+
+/// Prints the settings of the session that's running, or else of one that would start now.
+priv fn print_status(cfg: insomniac.Config) needs { Outside } fails { Failure } {
+    let lines: Vec<str> = []
+    if insomniac.RunningSession.find() is .Some(session) {
+        lines = [
+            "running: true", "interval_minutes: ${session.interval_minutes}", "dry_run: ${session.dry_run}"
+            "verbose: ${session.verbose}"
+        ]
+        let now = insomniac.unix_ms()
+        if session.next_blink_at_ms >= now { lines.push("next_blink_in: ${countdown(session.next_blink_at_ms - now)}") }
+    } else {
+        lines = [
+            "running: false", "interval_minutes: ${cfg.interval_minutes}", "dry_run: ${cfg.dry_run}"
+            "verbose: ${cfg.verbose}"
+        ]
+    }
+    let metrics = insomniac.Metrics.load()
+    lines.push("total_blinks: ${metrics.total_blinks}")
+    lines.push("sessions: ${metrics.session_count}")
+    lines.push("avg_blinks_per_session: ${two_decimals(metrics.average_blinks_per_session())}")
+    print("${std.text.join(lines, "\n")}\n")?
+}
+
+/// Whole minutes and seconds, as `2:05`.
+priv fn countdown(ms: u64) -> str {
+    let seconds = ms / 1000
+    let rest = seconds % 60
+    if rest < 10 { "${seconds / 60}:0$rest" } else { "${seconds / 60}:$rest" }
+}

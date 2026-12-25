@@ -1,0 +1,26 @@
+namespace menubar
+
+/// 2026-12-25 02:58:01.96 UTC.
+const LOGGED_AT: std.time.Timestamp = std.time.Timestamp { ns: 1_798_167_481_960_670_724 }
+
+test "a line has the date, the time to the second, the source and the level" {
+    assert format_line(.Info, "Loaded config", LOGGED_AT)
+        == "[2026-12-25][02:58:01][insomniac_menubar][INFO] Loaded config\n"
+    assert format_line(.Warn, "a", LOGGED_AT).contains("[WARN] a")
+    assert format_line(.Error, "a", LOGGED_AT).contains("[ERROR] a")
+}
+
+test "a full log file starts over" {
+    provide { std.sys.MemFs } {
+        let path = "/logs/Insomniac.log"
+        append("/logs", "first\n")?
+        append("/logs", "second\n")?
+        assert std.sys.Fs.read_text(path)? == "first\nsecond\n"
+
+        std.sys.Fs.write(path, Vec.filled(MAX_LOG_BYTES - 4, 0x78))?
+        append("/logs", "1234")?
+        assert std.sys.Fs.stat(path)?.len == MAX_LOG_BYTES
+        append("/logs", "next\n")?
+        assert std.sys.Fs.read_text(path)? == "next\n"
+    }
+}

@@ -49,16 +49,17 @@ jobs:
         run: |
           python3 <<'PY' >> "$GITHUB_OUTPUT"
           import os
+          import re
           import subprocess
           import sys
-          import tomllib
           from pathlib import Path
 
-          def workspace_version(data: bytes) -> str:
-              parsed = tomllib.loads(data.decode())
-              return parsed["workspace"]["package"]["version"]
+          MANIFEST = "packages/core/package.blood"
 
-          current = workspace_version(Path("Cargo.toml").read_bytes())
+          def package_version(manifest: str) -> str:
+              return re.search(r'^    version: "([^"]*)"$', manifest, re.MULTILINE)[1]
+
+          current = package_version(Path(MANIFEST).read_text())
           event_name = os.environ["EVENT_NAME"]
 
           if event_name == "workflow_dispatch":
@@ -66,10 +67,11 @@ jobs:
           else:
               try:
                   previous_data = subprocess.check_output(
-                      ["git", "show", "HEAD~1:Cargo.toml"],
+                      ["git", "show", f"HEAD~1:{MANIFEST}"],
                       stderr=subprocess.DEVNULL,
+                      text=True,
                   )
-                  previous = workspace_version(previous_data)
+                  previous = package_version(previous_data)
                   changed = current != previous
               except subprocess.CalledProcessError:
                   changed = False
@@ -103,7 +105,7 @@ jobs:
   build-macos:
     needs: check-version
     if: needs.check-version.outputs.should_release == 'true'
-    runs-on: macos-latest
+    runs-on: xcode-27 # macOS 27
     timeout-minutes: 30
     environment: release
     permissions:
@@ -122,14 +124,11 @@ jobs:
       - name: Confirm arm64 runner
         run: test "$(uname -m)" = "arm64"
 
-      - name: Install Rust verification components
-        run: mise exec -- rustup component add rustfmt clippy
-
       - name: Run verification gate
         run: mise run check
 
       - name: Build release binary
-        run: mise exec -- cargo build --release -p insomniac --locked
+        run: mise run build
 
       - name: Package CLI release artifact
         run: tar -C target/release -czf insomniac-darwin-arm64.tar.gz insomniac
@@ -279,11 +278,12 @@ jobs:
           [[artifact]]
           path = "dist/insomniac-darwin-arm64.tar.gz"
           bin = ["insomniac"]
+          requires = { os_min = "27.0" }
 
           [[artifact]]
           path = "dist/Insomniac-${VERSION}-darwin-arm64.dmg"
           bin = []
-          requires = { os_min = "11.0" }
+          requires = { os_min = "27.0" }
           EOF
 
       - name: Sign packslip manifest

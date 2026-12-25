@@ -1,0 +1,55 @@
+/// Keeps the Mac awake during a session with an IOKit power assertion.
+namespace menubar
+
+/// The name `pmset -g assertions` shows.
+pub const ASSERTION_NAME: str = "Insomniac Active"
+/// Keeps the system awake but lets the display sleep.
+pub const SYSTEM_IDLE_ASSERTION: str = "PreventUserIdleSystemSleep"
+/// Keeps the display, and so the system, awake.
+pub const DISPLAY_IDLE_ASSERTION: str = "PreventUserIdleDisplaySleep"
+
+/// IOKit's `IOReturn` code for a call that failed.
+@derive(Copy, Eq)
+pub enum PowerError {
+    Acquire { code: i32 }
+    Release { code: i32 }
+}
+
+impl std.Show for PowerError {
+    fn show(e: PowerError, mut out: str) {
+        match e {
+            .Acquire(code) => out.push("keep-awake assertion acquire failed with IOReturn $code"),
+            .Release(code) => out.push("keep-awake assertion release failed with IOReturn $code"),
+        }
+    }
+}
+
+pub service Power default Power.Live {
+    /// Takes an assertion of type `kind` and returns its id.
+    fn acquire(kind: str, name: str) -> u32 fails { PowerError };
+    fn release(id: u32) fails { PowerError };
+}
+
+/// The assertion this app holds, if any. The system drops it if the process dies.
+pub struct KeepAwake { priv assertion: Option<u32> = .None }
+
+/// Replaces whatever is held with what the settings call for: nothing for a dry run.
+pub fn KeepAwake.start(mut k: KeepAwake, cfg: insomniac.Config) needs { Power, AppLog } fails { PowerError } {
+    k.stop()
+    if cfg.dry_run { return }
+    let kind = if cfg.allow_display_sleep { SYSTEM_IDLE_ASSERTION } else { DISPLAY_IDLE_ASSERTION }
+    try {
+        k.assertion = .Some(Power.acquire(kind, ASSERTION_NAME)?)
+    } catch {
+        e => {
+            AppLog.error("failed to acquire keep-awake assertion: $e")
+            fail e
+        }
+    }
+}
+
+pub fn KeepAwake.stop(mut k: KeepAwake) needs { Power, AppLog } {
+    let .Some(id) = k.assertion else { return }
+    k.assertion = .None
+    try { Power.release(id)? } catch { e => AppLog.error("failed to release keep-awake assertion: $e") }
+}

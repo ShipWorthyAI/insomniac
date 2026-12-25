@@ -2,11 +2,11 @@
 
 ## Project context
 
-Insomniac is a macOS cursor-blink utility implemented in Rust:
+Insomniac is a macOS cursor-blink utility, written in [Blood](https://blood-lang.org/). The pinned compiler comes from mise:
 
-- **CLI:** `crates/insomniac/` — see [`crates/insomniac/README.md`](crates/insomniac/README.md)
-- **Core library:** `crates/insomniac-core/` — config, blink, mouse, C shim
-- **Menubar app:** `apps/menubar/` — Tauri v2 macOS app (`ai.shipworthy.insomniac`; requires `cargo-tauri` from mise)
+- **Core library:** `packages/core/` — config, schedule, engine, cursor, metrics and status file
+- **CLI:** `packages/cli/` — see [`packages/cli/README.md`](packages/cli/README.md)
+- **Menubar app:** `apps/menubar/` — macOS app (`ai.shipworthy.insomniac`), with its AppKit code in `native/shell.m`
 
 The CLI must match [`docs/CLI_CONTRACT.md`](docs/CLI_CONTRACT.md).
 
@@ -18,7 +18,7 @@ Open work, bug reports, and feature requests are tracked in **GitHub Issues** at
 
 Tool versions and project tasks live in [`mise.toml`](mise.toml), and linters/formatters/pre-commit hooks are configured in [`hk.pkl`](hk.pkl).
 
-The full verification gate is `mise run check` (`version-check`, `hk check --all`, `build`, `test`). CI runs the same gate via [`.github/workflows/ci.yml`](.github/workflows/ci.yml).
+The full verification gate is `mise run check` (`version-check`, `hk check --all`, `build`, `test`). CI runs the same gate via [`.github/workflows/ci.yml`](.github/workflows/ci.yml), and a separate job builds, launches and tests `Insomniac.app` and the CLI on a Mac.
 
 From the repository root:
 
@@ -28,7 +28,7 @@ mise run lint
 mise run fix
 mise run run -- --help
 mise run run -- --version
-mise exec -- cargo check -p insomniac-menubar
+mise run test
 mise run menubar-dev
 ```
 
@@ -40,4 +40,4 @@ When changing layout, commands, or behavior, update as needed:
 - [`CONTRIBUTING.md`](CONTRIBUTING.md) — contributor workflow, mise tasks, and `hk` hooks
 - [`docs/CLI_CONTRACT.md`](docs/CLI_CONTRACT.md) — CLI behavior contract
 - [`apps/menubar/README.md`](apps/menubar/README.md) — menubar app layout and runtime behavior
-- [`crates/insomniac/README.md`](crates/insomniac/README.md) — CLI internals and cursor permission notes
+- [`packages/cli/README.md`](packages/cli/README.md) — CLI and core layout, and cursor permission notes

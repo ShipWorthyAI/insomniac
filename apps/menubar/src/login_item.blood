@@ -1,0 +1,66 @@
+/// Start at login, as a LaunchAgent in the user's `~/Library/LaunchAgents`.
+namespace menubar
+
+/// Tells a login launch, which starts a session, from the user opening the app.
+pub const STARTED_AT_LOGIN_ARG: str = "--started-at-login"
+
+/// Changing either name would leave the old agent registered next to the new one.
+priv const AGENT_LABEL: str = "Insomniac"
+priv const AGENT_FILE: str = "Insomniac.plist"
+
+pub service LoginItem default LoginItem.LaunchAgent {
+    fn is_enabled() -> bool;
+    /// Registers this copy of the app, replacing an existing registration.
+    fn enable() fails { AppError };
+    fn disable() fails { AppError };
+}
+
+pub layer LoginItem.LaunchAgent: LoginItem needs { std.sys.Fs, std.sys.Env, std.sys.Process } {
+    fn is_enabled() -> bool {
+        try { std.sys.Fs.exists(std.path.join(agents_dir()?, AGENT_FILE))? } catch { std.sys.IoError { .. } | AppError { .. } => false }
+    }
+    fn enable() fails { AppError } {
+        let dir = agents_dir()?
+        try {
+            let program = std.sys.Process.self_path()?
+            std.sys.Fs.make_dir_all(dir)?
+            std.sys.write_text(std.path.join(dir, AGENT_FILE), launch_agent_plist(program))?
+        } catch {
+            e => fail AppError.from_io(e)
+        }
+    }
+    fn disable() fails { AppError } {
+        let path = std.path.join(agents_dir()?, AGENT_FILE)
+        try { std.sys.Fs.remove(path)? } catch { e => if e.kind != .NotFound { fail AppError.from_io(e) } }
+    }
+}
+
+priv fn agents_dir() -> str needs { std.sys.Env } fails { AppError } {
+    let .Some(home) = std.sys.home_dir() else { fail AppError { message: "HOME is not set" } }
+    std.path.join(home, "Library/LaunchAgents")
+}
+
+/// The agent that runs `program` at login.
+pub fn launch_agent_plist(program: str) -> str {
+    let program_xml = escape_xml(program)
+    """
+    <?xml version="1.0" encoding="UTF-8"?>
+    <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+    <plist version="1.0">
+      <dict>
+        <key>Label</key>
+        <string>$AGENT_LABEL</string>
+        <key>AssociatedBundleIdentifiers</key>
+        <array></array>
+        <key>ProgramArguments</key>
+        <array><string>$program_xml</string><string>$STARTED_AT_LOGIN_ARG</string></array>
+        <key>RunAtLoad</key>
+        <true/>
+      </dict>
+    </plist>
+    """
+}
+
+priv fn escape_xml(text: str) -> str {
+    text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+}

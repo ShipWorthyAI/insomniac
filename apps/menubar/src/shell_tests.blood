@@ -1,0 +1,36 @@
+namespace menubar
+
+/// Whether `native/shell.h` defines `name` as `code`.
+priv fn header_defines(header: str, name: str, code: u32) -> bool {
+    header.lines().any({ line => std.text.trim(line).starts_with("$name = $code,") })
+}
+
+test "the shell's numbers match its header" {
+    let path = "apps/menubar/native/shell.h"
+    let header = provide { std.sys.SystemFs } {
+        std.sys.Fs.read_text(if std.sys.Fs.exists(path)? { path } else { "native/shell.h" })?
+    }
+    for (name, code) in [
+        ("EVENT_LAUNCHED", EVENT_LAUNCHED), ("EVENT_CHOSEN", EVENT_CHOSEN), ("EVENT_TICK", EVENT_TICK),
+        ("EVENT_ELAPSED", EVENT_ELAPSED), ("EVENT_WILL_SLEEP", EVENT_WILL_SLEEP),
+        ("EVENT_DID_WAKE", EVENT_DID_WAKE), ("EVENT_SECOND_LAUNCH", EVENT_SECOND_LAUNCH), ("EVENT_QUITTING", EVENT_QUITTING),
+        ("ROW_LABEL", RowKind.Label.code()), ("ROW_ACTION", RowKind.Action.code()),
+        ("ROW_SUBMENU", RowKind.Submenu.code()), ("ROW_SEPARATOR", RowKind.Separator.code()),
+        ("ROW_QUIT", RowKind.Quit.code()), ("ICON_INACTIVE", TrayIcon.Inactive.code()),
+        ("ICON_ACTIVE", TrayIcon.Active.code()), ("ICON_BLINK_CLOSING", TrayIcon.BlinkClosing.code()),
+        ("ICON_BLINK_CLOSED", TrayIcon.BlinkClosed.code()), ("ICON_BLINK_OPENING", TrayIcon.BlinkOpening.code()),
+    ] {
+        assert header_defines(header, "INSOMNIAC_$name", code)
+    }
+}
+
+test "events arrive with their values" {
+    assert ShellEvent.from_code(EVENT_CHOSEN, MenuItem.DryRun.code()) == .Some(.Chosen(.DryRun))
+    assert ShellEvent.from_code(EVENT_ELAPSED, 41) == .Some(.Elapsed(41))
+    assert ShellEvent.from_code(EVENT_QUITTING, 0) == .Some(.Quitting)
+}
+
+test "an event the app doesn't know is dropped" {
+    assert ShellEvent.from_code(99, 0) == .None
+    assert ShellEvent.from_code(EVENT_CHOSEN, MenuItem.Usage.code()) == .None
+}

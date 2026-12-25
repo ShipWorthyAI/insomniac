@@ -1,0 +1,91 @@
+namespace insomniac.cli
+
+/// The arguments in `line`, which are separated by single spaces.
+priv fn words(line: str) -> Vec<str> { if line == "" { [] } else { std.text.split(line, " ") } }
+
+priv fn parse(line: str) -> Command fails { ArgumentError } { Command.parse(words(line))? }
+
+/// The error that the arguments in `line` give, or "" for none.
+priv fn problem(line: str) -> str { try { let _ = parse(line)?; "" } catch { e => "$e" } }
+
+priv fn interval(minutes: u32) -> Command {
+    Command { settings: insomniac.Overrides { interval_minutes: .Some(minutes) } }
+}
+
+test "every option, with a separate value or its own" {
+    let expected = Command {
+        once: true, status: true, config_path: .Some("config.toml"),
+        settings: insomniac.Overrides {
+            interval_minutes: .Some(5), dry_run: .Some(true), verbose: .Some(true), idle_threshold_seconds: .Some(60),
+            schedule_start: .Some("09:00"), schedule_end: .Some("17:00"), schedule_weekdays: .Some("mon,tue"),
+        },
+    }
+    assert parse("--interval 5 --dry-run --verbose --config config.toml --idle-threshold 60 --schedule-start 09:00 --schedule-end 17:00 --schedule-weekdays mon,tue --once --status")? == expected
+    assert parse("--status --once --schedule-weekdays=mon,tue --schedule-end=17:00 --schedule-start=09:00 --idle-threshold=60 --config=config.toml --verbose --dry-run --interval=5")? == expected
+    assert parse("")? == Command {}
+}
+
+test "help and version have short names" {
+    for arg in ["--help", "-h"] { assert parse(arg)? == Command { help: true } }
+    for arg in ["--version", "-V"] { assert parse(arg)? == Command { version: true } }
+}
+
+test "the last value counts, and flags can repeat" {
+    assert parse("--interval 3 --interval=5")? == interval(5)
+    assert parse("--config=a --config b")? == Command { config_path: .Some("b") }
+    assert parse("--once --once")? == Command { once: true }
+}
+
+test "a value can be anything, even another option or nothing" {
+    assert parse("--config --once")? == Command { config_path: .Some("--once") }
+    assert parse("--config=")? == Command { config_path: .Some("") }
+    assert parse("--config=a=b")? == Command { config_path: .Some("a=b") }
+}
+
+test "arguments that don't exist" {
+    for arg in ["--wat", "wat", " ", "-x", "--dry-run=true", "--help=1", "--intervals=5", "=5"] {
+        assert problem(arg) == "UnknownArgument"
+    }
+    assert problem("--interval 5 6") == "UnknownArgument"
+}
+
+test "options without their value" {
+    for name in VALUE_OPTIONS { assert problem(name) == "MissingValue" }
+}
+
+test "numbers are digits only, and not too big" {
+    for text in ["", "abc", "-1", "+5", "1_000", "1__0", "1.5", "307445735", "4294967296"] {
+        assert problem("--interval $text") == "InvalidValue"
+        assert problem("--interval=$text") == "InvalidValue"
+        assert problem("--idle-threshold $text") == "InvalidValue"
+    }
+    assert parse("--interval 307445734")? == interval(307445734)
+    // The settings are checked later.
+    assert parse("--interval 0")? == interval(0)
+}
+
+test "arguments count more than the file, and the file more than the defaults" {
+    provide { std.sys.MemFs } {
+        for (path, text) in [
+            ("/c.json", "{\"interval\": 7, \"dry_run\": true}"), ("/c.toml", "interval = 7\ndry_run = true"),
+            ("/c.yaml", "interval: 7\ndry_run: true"),
+        ] {
+            std.sys.write_text(path, text)?
+            assert parse("--config $path")?.config()?
+                == insomniac.Config { interval_minutes: 7, dry_run: true, ..insomniac.Config {} }
+            assert parse("--interval=9 --config $path --verbose")?.config()?
+                == insomniac.Config { interval_minutes: 9, dry_run: true, verbose: true, ..insomniac.Config {} }
+        }
+        assert parse("")?.config()? == insomniac.Config {}
+    }
+}
+
+test "the help text is the contract's" {
+    provide { std.sys.SystemFs } {
+        let path = "docs/CLI_CONTRACT.md"
+        let contract = std.sys.Fs.read_text(if std.sys.Fs.exists(path)? { path } else { "../../$path" })?
+        let section = std.text.split_once(contract, "\n## 4. Help Text\n")?.after
+        let block = std.text.split_once(std.text.split_once(section, "```text\n")?.after, "\n```")?.before
+        assert "${std.text.trim_end(block)}\n" == HELP
+    }
+}

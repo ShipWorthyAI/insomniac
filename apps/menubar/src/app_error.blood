@@ -1,0 +1,10 @@
+/// The one failure type the app's services report.
+namespace menubar
+
+/// Why something failed, worded for the log.
+@derive(Eq, Show)
+pub struct AppError { message: str }
+
+pub fn AppError.from_io(e: std.sys.IoError) -> AppError {
+    AppError { message: "$e" }
+}

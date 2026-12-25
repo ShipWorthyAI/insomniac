@@ -1,0 +1,21 @@
+/// Blinks the cursor and keeps the settings and counts. The app and the command line both run on this.
+///
+/// `version` is the version of all of Insomniac. `scripts/version.sh` changes it.
+Package {
+    name: "insomniac"
+    version: "0.1.1"
+    src: "src"
+    ffi: Ffi {
+        symbols: [
+            "CGEventCreate"
+            "CGEventGetLocation"
+            "CGEventSourceSecondsSinceLastEventType"
+            "CGGetDisplaysWithPoint"
+            "CGMainDisplayID"
+            "CGDisplayBounds"
+            "CGDisplayMoveCursorToPoint"
+            "CFRelease"
+        ]
+        macos: Link { frameworks: ["CoreGraphics", "CoreFoundation"] }
+    }
+}

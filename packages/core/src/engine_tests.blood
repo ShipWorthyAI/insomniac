@@ -1,0 +1,126 @@
+namespace insomniac
+
+/// The same byte over and over.
+layer Always(byte: u8): std.sys.Random { fn bytes(n: u64) -> Vec<u8> { Vec.filled(n, byte) } }
+
+priv fn spot(x: f64, y: f64) -> Point { Point { x, y } }
+
+test "a blink moves the cursor and puts it back" {
+    provide { insomniac.fakes.Mac } {
+        let done = blink(false)?
+        assert done == Blink {
+            from: spot(50.0, 50.0), to: spot(51.0, 48.0), dx: insomniac.fakes.DX, dy: insomniac.fakes.DY, moved: true,
+        }
+        assert insomniac.fakes.DesktopControl.take_moves() == [spot(51.0, 48.0), spot(50.0, 50.0)]
+    }
+}
+
+test "a dry run only says where the cursor would go" {
+    provide { insomniac.fakes.Mac } {
+        assert blink(true)? == Blink { from: spot(50.0, 50.0), to: spot(51.0, 48.0), dx: 1, dy: -2, moved: false }
+        assert insomniac.fakes.DesktopControl.take_moves() == []
+    }
+}
+
+test "every offset is one or two pixels each way, and all are equally likely" {
+    let seen: Map<(i32, i32), u32> = Map.new()
+    for byte: u8 in 0..=255 {
+        let offset = provide { Always(byte) } { random_offset() }
+        seen.insert(offset, (seen.get(offset) ?? 0) + 1)
+    }
+    assert seen.len() == 16
+    let steps: [i32; 4] = [-2, -1, 1, 2]
+    for dx in steps { for dy in steps { assert (seen.get((dx, dy)) ?? 0) == 16 } }
+}
+
+test "a blink stays on the cursor's display" {
+    provide { insomniac.fakes.Mac } {
+        let display = Bounds { min: spot(1440.0, 0.0), max: spot(3359.0, 1079.0) }
+        insomniac.fakes.DesktopControl.place(spot(3359.0, 1.0), display)
+        assert blink(false)? == Blink { from: spot(3359.0, 1.0), to: spot(3359.0, 0.0), dx: 1, dy: -2, moved: true }
+        insomniac.fakes.DesktopControl.place(spot(1500.0, 500.0), display)
+        assert blink(false)?.to == spot(1501.0, 498.0)
+    }
+}
+
+test "a blink that fails says how" {
+    for error in [CursorError.CGEventCreateFailed, CursorError.CursorMoveFailed] {
+        provide { insomniac.fakes.Mac } {
+            insomniac.fakes.DesktopControl.fail_with(error)
+            assert (try { let _ = blink(false)?; "" } catch { e => "$e" }) == "$error"
+        }
+    }
+}
+
+test "the engine blinks at once and then waits for the interval" {
+    provide { insomniac.fakes.Mac } {
+        let engine = Engine.from_config(Config { interval_minutes: 5, ..Config {} })?
+        assert engine.interval_ns == 300 * SECOND_NS
+        let turn = engine.turn()?
+        assert turn.wait_ns == 300 * SECOND_NS
+        assert turn.blink is .Some(_)
+        assert insomniac.fakes.DesktopControl.take_moves().len() == 2
+        let dry = Engine.from_config(Config { dry_run: true, ..Config {} })?
+        assert dry.turn()?.blink is .Some(_)
+        assert insomniac.fakes.DesktopControl.take_moves() == []
+    }
+}
+
+test "the engine leaves an active user alone" {
+    provide { insomniac.fakes.Mac } {
+        let engine = Engine.from_config(Config { idle_threshold_seconds: 60, ..Config {} })?
+        for idle in [0.0f64, 5.0, 59.9] {
+            insomniac.fakes.DesktopControl.set_idle_seconds(idle)
+            assert engine.turn()? == Turn { blink: .None, wait_ns: SECOND_NS }
+        }
+        insomniac.fakes.DesktopControl.set_idle_seconds(60.0)
+        assert engine.turn()?.blink is .Some(_)
+        insomniac.fakes.DesktopControl.set_idle_seconds(0.0)
+        assert Engine.from_config(Config {})?.turn()?.blink is .Some(_)
+    }
+}
+
+test "the engine keeps to the schedule" {
+    provide { insomniac.fakes.Mac } {
+        // The clock starts at midnight, on a Thursday, in UTC.
+        let cfg = Config { schedule_start: .Some("00:01"), schedule_end: .Some("06:00"), ..Config {} }
+        let engine = Engine.from_config(cfg)?
+        assert engine.turn()? == Turn { blink: .None, wait_ns: 60 * SECOND_NS }
+        std.sys.Clock.Test.advance(std.time.seconds(60))
+        assert engine.turn()?.blink is .Some(_)
+        let fridays = Engine.from_config(Config { schedule_weekdays: .Some("fri"), ..cfg.clone() })?
+        assert fridays.turn()?.blink is .None
+        std.sys.Clock.Test.advance(std.time.seconds(24 * 3600))
+        assert fridays.turn()?.blink is .Some(_)
+    }
+}
+
+test "the schedule is in local time" {
+    provide { insomniac.fakes.Mac, East } {
+        let cfg = Config { schedule_start: .Some("02:00"), schedule_end: .Some("03:00"), ..Config {} }
+        assert Engine.from_config(cfg)?.turn()?.blink is .Some(_)
+    }
+}
+
+/// Two hours east of UTC.
+layer East: std.sys.Clock needs { std.sys.Clock } {
+    fn zone_offset(_t: std.time.Timestamp) -> i64 { 7200 }
+    ..
+}
+
+test "an active user counts more than the schedule" {
+    provide { insomniac.fakes.Mac } {
+        let engine = Engine.from_config(Config {
+            idle_threshold_seconds: 60, schedule_start: .Some("02:00"), schedule_end: .Some("03:00"), ..Config {},
+        })?
+        insomniac.fakes.DesktopControl.set_idle_seconds(5.0)
+        assert engine.turn()?.wait_ns == SECOND_NS
+        insomniac.fakes.DesktopControl.set_idle_seconds(120.0)
+        assert engine.turn()?.wait_ns == 60 * SECOND_NS
+    }
+}
+
+test "an engine needs settings that are valid" {
+    let error = try { let _ = Engine.from_config(Config { interval_minutes: 0, ..Config {} })?; "" } catch { e => "$e" }
+    assert error == "InvalidInterval"
+}

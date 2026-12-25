@@ -1,0 +1,178 @@
+/// In-memory stand-ins for the app's services, and the controls tests drive them with.
+namespace menubar
+
+pub bundle Fakes = { insomniac.fakes.Mac, Shell.Fake, Power.Fake, LoginItem.Fake, AppLog.Capture }
+
+priv fn raise(move error: Option<str>) fails { AppError } {
+    if error is .Some(message) { fail AppError { message: message.clone() } }
+}
+
+// The shell
+
+struct FakeRow { parent: Option<MenuItem>, item: MenuItem, kind: RowKind, title: str, checked: bool = false }
+
+struct FakeShellState {
+    rows: Vec<FakeRow> = []
+    icon: Option<TrayIcon> = .None
+    ticking: bool = false
+    timers: Vec<(u64, u64)> = []
+    watching_power: bool = false
+    quitting: bool = false
+    tray_error: Option<str> = .None
+}
+
+pub shareable service ShellControl {
+    /// The menu, or one of its submenus, from top to bottom: `title`, `[title]` for a label that
+    /// can't be chosen, `title >` for a submenu and `---` for a separator.
+    fn menu(parent: Option<MenuItem>) -> Vec<str>;
+    /// The items with a check mark.
+    fn checked() -> Vec<MenuItem>;
+    fn icon() -> Option<TrayIcon>;
+    fn is_ticking() -> bool;
+    /// The delay and token of every `after` since the last call.
+    fn take_timers() -> Vec<(u64, u64)>;
+    fn is_watching_power() -> bool;
+    fn is_quitting() -> bool;
+    fn fail_tray(message: str);
+}
+
+priv fn draw_row(row: FakeRow) -> str {
+    match row.kind {
+        .Label => "[${row.title}]",
+        .Submenu => "${row.title} >",
+        .Separator => "---",
+        .Action | .Quit => row.title.clone(),
+    }
+}
+
+pub layer Shell.Fake: Shell, ShellControl {
+    let state: Shared<Mutex<FakeShellState>> = Shared.new_mutex(FakeShellState {})
+    fn show_tray(icon: TrayIcon, _tooltip: str) fails { AppError } {
+        raise(Shared.with_mutex(state) { mut s => s.tray_error.clone() })?
+        Shared.with_mutex(state) { mut s => s.icon = .Some(icon) }
+    }
+    fn add_row(parent: Option<MenuItem>, item: MenuItem, kind: RowKind, title: str) {
+        Shared.with_mutex(state) { mut s => s.rows.push(FakeRow { parent, item, kind, title: title.clone() }) }
+    }
+    fn insert_row(index: u64, item: MenuItem, kind: RowKind, title: str) {
+        // Tests only insert above every other row, where the index is also the one in `rows`.
+        Shared.with_mutex(state) { mut s =>
+            let row = FakeRow { parent: .None, item, kind, title: title.clone() }
+            let inserted = try { s.rows.insert(index, row)?; true } catch { std.NotFound { .. } => false }
+            assert inserted
+        }
+    }
+    fn remove_row(item: MenuItem) { Shared.with_mutex(state) { mut s => s.rows.retain({ row => row.item != item }) } }
+    fn set_title(item: MenuItem, title: str) {
+        Shared.with_mutex(state) { mut s =>
+            for i in 0..s.rows.len() { if s.rows[i].item == item { s.rows[i].title = title.clone() } }
+        }
+    }
+    fn set_checked(item: MenuItem, checked: bool) {
+        Shared.with_mutex(state) { mut s =>
+            for i in 0..s.rows.len() { if s.rows[i].item == item { s.rows[i].checked = checked } }
+        }
+    }
+    fn set_icon(icon: TrayIcon) { Shared.with_mutex(state) { mut s => s.icon = .Some(icon) } }
+    fn set_ticking(on: bool) { Shared.with_mutex(state) { mut s => s.ticking = on } }
+    fn after(delay_ms: u64, token: u64) { Shared.with_mutex(state) { mut s => s.timers.push((delay_ms, token)) } }
+    fn watch_power() fails { AppError } { Shared.with_mutex(state) { mut s => s.watching_power = true } }
+    fn quit() { Shared.with_mutex(state) { mut s => s.quitting = true } }
+    fn menu(parent: Option<MenuItem>) -> Vec<str> {
+        Shared.with_mutex(state) { mut s => [draw_row(row) for row in s.rows if row.parent == parent] }
+    }
+    fn checked() -> Vec<MenuItem> { Shared.with_mutex(state) { mut s => [row.item for row in s.rows if row.checked] } }
+    fn icon() -> Option<TrayIcon> { Shared.with_mutex(state) { mut s => s.icon } }
+    fn is_ticking() -> bool { Shared.with_mutex(state) { mut s => s.ticking } }
+    fn take_timers() -> Vec<(u64, u64)> { Shared.with_mutex(state) { mut s => std.mem.replace(mut s.timers, []) } }
+    fn is_watching_power() -> bool { Shared.with_mutex(state) { mut s => s.watching_power } }
+    fn is_quitting() -> bool { Shared.with_mutex(state) { mut s => s.quitting } }
+    fn fail_tray(message: str) { Shared.with_mutex(state) { mut s => s.tray_error = .Some(message.clone()) } }
+}
+
+// Power assertions
+
+struct FakePowerState {
+    next_id: u32 = 10
+    acquired: Vec<(str, str)> = []
+    released: Vec<u32> = []
+    acquire_error: Option<i32> = .None
+    release_error: Option<i32> = .None
+}
+
+pub shareable service PowerControl {
+    /// The type and name of every assertion asked for. The first one granted has id 10.
+    fn acquired() -> Vec<(str, str)>;
+    fn released() -> Vec<u32>;
+    fn fail_acquire(code: i32);
+    fn fail_release(code: i32);
+}
+
+pub layer Power.Fake: Power, PowerControl {
+    let state: Shared<Mutex<FakePowerState>> = Shared.new_mutex(FakePowerState {})
+    fn acquire(kind: str, name: str) -> u32 fails { PowerError } {
+        let error = Shared.with_mutex(state) { mut s =>
+            s.acquired.push((kind.clone(), name.clone()))
+            s.acquire_error
+        }
+        if error is .Some(code) { fail PowerError.Acquire(code) }
+        Shared.with_mutex(state) { mut s =>
+            s.next_id += 1
+            s.next_id - 1
+        }
+    }
+    fn release(id: u32) fails { PowerError } {
+        let error = Shared.with_mutex(state) { mut s =>
+            s.released.push(id)
+            s.release_error
+        }
+        if error is .Some(code) { fail PowerError.Release(code) }
+    }
+    fn acquired() -> Vec<(str, str)> { Shared.with_mutex(state) { mut s => s.acquired.clone() } }
+    fn released() -> Vec<u32> { Shared.with_mutex(state) { mut s => s.released.clone() } }
+    fn fail_acquire(code: i32) { Shared.with_mutex(state) { mut s => s.acquire_error = .Some(code) } }
+    fn fail_release(code: i32) { Shared.with_mutex(state) { mut s => s.release_error = .Some(code) } }
+}
+
+// Start at login
+
+struct FakeLoginItemState { enabled: bool = false, enables: u64 = 0, enable_error: Option<str> = .None }
+
+pub shareable service LoginItemControl {
+    fn set_enabled(enabled: bool);
+    /// How many times the app registered itself.
+    fn enables() -> u64;
+    fn fail_enable(message: str);
+}
+
+pub layer LoginItem.Fake: LoginItem, LoginItemControl {
+    let state: Shared<Mutex<FakeLoginItemState>> = Shared.new_mutex(FakeLoginItemState {})
+    fn is_enabled() -> bool { Shared.with_mutex(state) { mut s => s.enabled } }
+    fn enable() fails { AppError } {
+        raise(Shared.with_mutex(state) { mut s => s.enable_error.clone() })?
+        Shared.with_mutex(state) { mut s =>
+            s.enabled = true
+            s.enables += 1
+        }
+    }
+    fn disable() fails { AppError } { Shared.with_mutex(state) { mut s => s.enabled = false } }
+    fn set_enabled(enabled: bool) { Shared.with_mutex(state) { mut s => s.enabled = enabled } }
+    fn enables() -> u64 { Shared.with_mutex(state) { mut s => s.enables } }
+    fn fail_enable(message: str) { Shared.with_mutex(state) { mut s => s.enable_error = .Some(message.clone()) } }
+}
+
+// The log
+
+pub shareable service LogControl {
+    /// Every line so far, as `LEVEL message`.
+    fn lines() -> Vec<str>;
+}
+
+pub layer AppLog.Capture: AppLog, LogControl {
+    let state: Shared<Mutex<Vec<str>>> = Shared.new_mutex<Vec<str>>([])
+    fn write(level: LogLevel, message: str) {
+        let name = match level { .Info => "INFO", .Warn => "WARN", .Error => "ERROR" }
+        Shared.with_mutex(state) { mut lines => lines.push("$name $message") }
+    }
+    fn lines() -> Vec<str> { Shared.with_mutex(state) { mut lines => lines.clone() } }
+}

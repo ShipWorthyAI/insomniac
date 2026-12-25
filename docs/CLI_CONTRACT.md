@@ -1,6 +1,6 @@
 # Insomniac CLI Behavior Contract
 
-Specification of user-visible CLI behavior for the Insomniac macOS cursor-blink utility (Rust implementation).
+Specification of user-visible CLI behavior for the Insomniac macOS cursor-blink utility.
 
 **Scope:** Observable CLI behavior only (arguments, configuration, stdout/stderr, exit codes, timing, cursor movement). Internal APIs, module layout, and error types are out of scope unless they affect what a user sees.
 
@@ -257,7 +257,7 @@ Before exiting non-zero, each failure MUST write a single line to **stderr**: `E
 
 | Identifier | Condition |
 |------------|-----------|
-| `CGEventCreateFailed` | CoreGraphics event creation failed on the cursor **read** path (`insomniac_cg_event_create` returned null) |
+| `CGEventCreateFailed` | CoreGraphics event creation failed on the cursor **read** path (`CGEventCreate` returned null) |
 | `CursorMoveFailed` | CoreGraphics cursor move/post failed |
 
 Recognized config-related error identifiers:
@@ -398,7 +398,7 @@ Example with color: `\x1b[32mINFO\x1b[0m Starting insomniac ...`
 
 - Register handlers for `SIGINT` (Ctrl+C) and `SIGTERM`.
 - On either signal, stop requesting new blink cycles and exit the main loop cleanly.
-- Sleep between blinks MUST be interruptible: the implementation SHOULD wake at least once per second to check the stop flag so shutdown is responsive.
+- Sleep between blinks MUST be interruptible: a signal SHOULD end it within a second, so that shutdown is responsive.
 - After the loop ends, emit the shutdown INFO log (§9.3) and exit `0`.
 - Do not leave the cursor displaced from its original pre-blink position on shutdown (each live blink already restores position).
 
@@ -565,7 +565,7 @@ When both idle gating and schedule window block a cycle, idle gating takes prece
 
 ## 17. Contract Compliance
 
-The Rust CLI satisfies this contract when:
+The CLI satisfies this contract when:
 
 1. All flags, precedence rules, and defaults in §2–§3 match.
 2. Help text and error surfaces in §4 and §6 match.

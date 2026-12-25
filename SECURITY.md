@@ -22,7 +22,7 @@ Please **do not** disclose security vulnerabilities in public GitHub issues, pul
 To help us reproduce and triage the report quickly, please include:
 
 - Affected Insomniac version (`insomniac --version` or release tag)
-- Affected component (CLI, menubar app, C shim, or release pipeline)
+- Affected component (CLI, menubar app, or release pipeline)
 - macOS version and Apple Silicon model (when relevant)
 - Step-by-step reproduction instructions or proof of concept
 - Assessment of potential impact and any suggested remediation
@@ -31,7 +31,7 @@ To help us reproduce and triage the report quickly, please include:
 
 Security reports are particularly welcome in the following areas:
 
-- **Cursor control & native C shim:** CoreGraphics cursor read/warp calls (`crates/insomniac-core/csrc/insomniac_cg.c`), display bounds clamping, and memory safety across the Rust/C FFI boundary.
+- **Cursor control & native code:** CoreGraphics cursor read/warp calls (`packages/core/src/desktop.blood`), display bounds clamping, and memory safety between Blood and the menubar app's Objective-C (`apps/menubar/native/shell.m`).
 - **IOKit power assertions & sleep/wake lifecycle:** Power assertion creation/release, display-sleep policy enforcement, and sleep/wake handling in `apps/menubar/`.
 - **Local configuration, status, and metrics files:** Parsing and atomic persistence under `~/Library/Application Support/insomniac/` (including config injection, malformed input crashes, or symlink/path handling).
 - **Release & supply-chain security:** Apple Developer ID signing and notarization, GitHub Actions release workflow isolation, Homebrew tap dispatch, and [Packslip](https://packslip.dev/) / GitHub Build Provenance attestation verification.

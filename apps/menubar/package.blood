@@ -1,0 +1,17 @@
+/// Insomniac's macOS menu bar app, over the core.
+Package {
+    name: "insomniac_menubar"
+    src: "src"
+    entry: "menubar.main"
+    deps: [Dep { name: "insomniac", allow_ffi: true }]
+    ffi: Ffi {
+        symbols: ["insomniac_shell_*", "insomniac_menubar_on_event"]
+        // The app only runs on macOS. This lets its tests run elsewhere.
+        linux: Link { c_sources: ["native/shell_stub.c"] }
+        macos: Link {
+            c_sources: ["native/shell.m"]
+            c_flags: ["-fobjc-arc", "-Wall", "-Wextra"]
+            frameworks: ["AppKit", "IOKit"]
+        }
+    }
+}

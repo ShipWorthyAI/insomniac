@@ -1,0 +1,65 @@
+namespace menubar
+
+test "a blink starts with the eye closing" {
+    let blink = BlinkAnimation {}
+    assert blink.start() == 1
+    assert blink.frame == .Some(.Closing)
+}
+
+test "a frame of an earlier blink is ignored" {
+    let blink = BlinkAnimation {}
+    let stale = blink.start()
+    let current = blink.start()
+    assert !blink.advance(stale, .Show(.Closed))
+    assert blink.frame == .Some(.Closing)
+    assert blink.advance(current, .Show(.Closed))
+    assert blink.frame == .Some(.Closed)
+}
+
+test "the end of an earlier blink is ignored" {
+    let blink = BlinkAnimation {}
+    let stale = blink.start()
+    let current = blink.start()
+    assert !blink.advance(stale, .Finish)
+    assert blink.frame == .Some(.Closing)
+    assert blink.advance(current, .Finish)
+    assert blink.frame == .None
+}
+
+test "cancelling a blink ignores the steps still to come" {
+    let blink = BlinkAnimation {}
+    let generation = blink.start()
+    blink.cancel()
+    assert blink.frame == .None
+    assert !blink.advance(generation, .Show(.Closed))
+    assert !blink.advance(generation, .Finish)
+}
+
+test "the shell's tokens play the blink" {
+    provide { Shell.Fake } {
+        let blink = BlinkAnimation {}
+        blink.play()
+        let timers = ShellControl.take_timers()
+        assert [delay_ms for (delay_ms, _) in timers] == [200, 400, 800]
+        assert blink.icon(true) == .BlinkClosing
+        assert blink.elapsed(timers[0].1)
+        assert blink.icon(true) == .BlinkClosed
+        assert blink.elapsed(timers[1].1)
+        assert blink.icon(true) == .BlinkOpening
+        assert blink.elapsed(timers[2].1)
+        assert blink.icon(true) == .Active
+        assert blink.icon(false) == .Inactive
+    }
+}
+
+test "tokens of an earlier blink, and unknown ones, do nothing" {
+    provide { Shell.Fake } {
+        let blink = BlinkAnimation {}
+        blink.play()
+        let stale = ShellControl.take_timers()
+        blink.play()
+        for (_, token) in stale { assert !blink.elapsed(token) }
+        assert !blink.elapsed(0)
+        assert blink.frame == .Some(.Closing)
+    }
+}

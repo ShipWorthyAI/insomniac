@@ -12,16 +12,10 @@ hooks {
 
 // Shared by pre-commit, check, and fix.
 steps {
-  ["cargo-fmt"] = Builtins.cargo_fmt
-  ["cargo-clippy"] = (Builtins.cargo_clippy) {
-    glob = List("**/*.rs", "**/Cargo.toml", "**/Cargo.lock")
-    // Check this Cargo workspace once, including when its manifests change.
-    workspace_indicator = null
-    check = "cargo clippy --workspace --all-targets --locked --quiet -- -D warnings"
-    fix =
-      "cargo clippy --workspace --all-targets --locked --fix --allow-dirty --allow-staged --quiet -- -D warnings"
-    depends = "cargo-fmt"
-    exclusive = true
+  ["blood"] {
+    glob = List("**/*.blood")
+    // Blood checks the whole workspace, not a list of files.
+    check = "blood check && blood lint"
   }
   ["shellcheck"] = Builtins.shellcheck
   ["shfmt"] = Builtins.shfmt

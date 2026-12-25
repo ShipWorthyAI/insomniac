@@ -27,7 +27,7 @@ Insomniac is a lightweight macOS utility that keeps your Mac awake by gently bli
 
 ## Install
 
-Requires **macOS 11.0+ on Apple Silicon (`arm64`)**.
+Requires **Apple Silicon (`arm64`)** with **macOS 27.0+**.
 
 ### 1. mise (Recommended — no Homebrew required)
 
@@ -123,7 +123,7 @@ TOML (`interval = 3`, `dry_run = false`) and YAML (`interval: 3`, `dry_run: fals
 
 - **[Contributing Guide](CONTRIBUTING.md)** — building from source, workspace layout, `mise` tasks, `hk` hooks, and release workflow
 - **[CLI Behavior Contract](docs/CLI_CONTRACT.md)** — complete CLI flags, config precedence, and exit behavior
-- **[Menubar App Docs](apps/menubar/README.md)** — menubar crate internals and development commands
+- **[Menubar App Docs](apps/menubar/README.md)** — menubar app internals and development commands
 - **[Security Policy](SECURITY.md)** — how to report security issues privately
 - **[Code of Conduct](CODE_OF_CONDUCT.md)** — community standards
 

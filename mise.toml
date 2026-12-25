@@ -1,6 +1,5 @@
 [tools]
-rust = "1.100.1"
-"cargo:tauri-cli" = "2.12.6"
+"github:anomalyco/blood" = { version = "0.0.23", os = ["linux", "macos/arm64"] }
 hk = "2.14.0"
 jactionlint = "2.6.0"
 pkl = "0.33.1"
@@ -8,33 +7,28 @@ shellcheck = "0.11.0"
 shfmt = "3.14.1"
 taplo = "0.10.0"
 
-[tasks.fmt]
-description = "Format Rust source files"
-run = "cargo fmt"
-
-[tasks.fmt-check]
-description = "Check Rust formatting"
-run = "cargo fmt --check"
+[env]
+# The oldest macOS that Insomniac runs on. `apps/menubar/Info.plist` has it too.
+MACOSX_DEPLOYMENT_TARGET = "27.0"
 
 [tasks.version-check]
-description = "Check Cargo and Tauri version consistency"
+description = "Check that the version is the same everywhere"
 run = "./scripts/version.sh check"
 
 [tasks.build]
-description = "Build workspace binaries (debug)"
-run = "cargo build"
+description = "Build the insomniac command (release)"
+run = [
+  "mkdir -p target/release",
+  "blood build insomniac.cli.main --release -o target/release/insomniac",
+]
 
 [tasks.test]
-description = "Run workspace tests"
-run = "cargo test"
-
-[tasks.clippy]
-description = "Run cargo clippy with -D warnings"
-run = "cargo clippy --workspace --all-targets -- -D warnings"
+description = "Run all tests"
+run = "blood test"
 
 [tasks.run]
-description = "Run the insomniac CLI"
-run = "cargo run -p insomniac --"
+description = "Run the insomniac command"
+run = "blood run insomniac.cli.main --"
 
 [tasks.lint]
 description = "Run all hk linters and format checks across the repository"
@@ -50,6 +44,7 @@ run = "hk run pre-commit"
 
 [tasks.check]
 description = "Full verification gate (version-check, lint, build, test)"
+# One after the other: Blood stops a build when another one starts in the same workspace.
 run = [
   { task = "version-check" },
   { task = "lint" },
@@ -57,18 +52,32 @@ run = [
   { task = "test" },
 ]
 
+[tasks.cli-verify]
+description = "Run the built insomniac command on this Mac with a temporary home"
+run = "./scripts/check-cli.sh"
+
 [tasks.menubar-dev]
-description = "Run the menubar app in development mode"
-dir = "apps/menubar"
-run = "cargo tauri dev"
+description = "Build Insomniac.app and run it with its log in the terminal"
+depends = ["menubar-app"]
+run = "target/release/bundle/macos/Insomniac.app/Contents/MacOS/insomniac-menubar"
+
+[tasks.menubar-app]
+description = "Build Insomniac.app without a DMG"
+depends = ["menubar-build-nobundle"]
+run = "./scripts/bundle-menubar.sh --app-only"
 
 [tasks.menubar-build]
-description = "Bundle Insomniac.app and DMG via cargo tauri build"
-dir = "apps/menubar"
-env = { CI = "true" }
-run = "cargo tauri build"
+description = "Bundle Insomniac.app and DMG, signed and notarized if APPLE_* are set"
+depends = ["menubar-build-nobundle"]
+run = "./scripts/bundle-menubar.sh"
 
 [tasks.menubar-build-nobundle]
-description = "Compile release menubar binary without bundling"
-dir = "apps/menubar"
-run = "cargo tauri build --no-bundle"
+description = "Compile the release menubar binary without bundling"
+run = [
+  "mkdir -p target/release",
+  "blood build menubar.main --release -o target/release/insomniac-menubar",
+]
+
+[tasks.menubar-verify]
+description = "Check the built Insomniac.app and launch it with a temporary home"
+run = "./scripts/check-menubar-app.sh"
