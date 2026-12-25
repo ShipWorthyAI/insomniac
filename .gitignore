@@ -1,10 +1,6 @@
-# Rust build artifacts
-target/
-crates/*/target/
-
-# Blood build artifacts and the Rust core built for the menubar app
+# Build output
 .blood/
-apps/menubar/vendor/
+target/
 
 # OS files
 .DS_Store

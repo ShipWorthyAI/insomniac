@@ -5,7 +5,6 @@
     void name(void) { abort(); }
 
 MISSING(insomniac_shell_run)
-MISSING(insomniac_shell_core_ready)
 MISSING(insomniac_shell_quit)
 MISSING(insomniac_shell_show_tray)
 MISSING(insomniac_shell_set_icon)

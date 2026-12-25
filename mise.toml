@@ -1,5 +1,4 @@
 [tools]
-rust = "1.100.1"
 "github:anomalyco/blood" = { version = "0.0.23", os = ["linux", "macos/arm64"] }
 hk = "2.14.0"
 jactionlint = "2.6.0"
@@ -8,33 +7,28 @@ shellcheck = "0.11.0"
 shfmt = "3.14.1"
 taplo = "0.10.0"
 
-[tasks.fmt]
-description = "Format Rust source files"
-run = "cargo fmt"
-
-[tasks.fmt-check]
-description = "Check Rust formatting"
-run = "cargo fmt --check"
+[env]
+# The oldest macOS that Insomniac runs on. `apps/menubar/Info.plist` has it too.
+MACOSX_DEPLOYMENT_TARGET = "27.0"
 
 [tasks.version-check]
-description = "Check Cargo and Blood version consistency"
+description = "Check that the version is the same everywhere"
 run = "./scripts/version.sh check"
 
 [tasks.build]
-description = "Build workspace binaries (debug)"
-run = "cargo build"
+description = "Build the insomniac command (release)"
+run = [
+  "mkdir -p target/release",
+  "blood build insomniac.cli.main --release -o target/release/insomniac",
+]
 
 [tasks.test]
-description = "Run workspace tests"
-run = "cargo test"
-
-[tasks.clippy]
-description = "Run cargo clippy with -D warnings"
-run = "cargo clippy --workspace --all-targets -- -D warnings"
+description = "Run all tests"
+run = "blood test"
 
 [tasks.run]
-description = "Run the insomniac CLI"
-run = "cargo run -p insomniac --"
+description = "Run the insomniac command"
+run = "blood run insomniac.cli.main --"
 
 [tasks.lint]
 description = "Run all hk linters and format checks across the repository"
@@ -49,33 +43,18 @@ description = "Run the hk pre-commit hook"
 run = "hk run pre-commit"
 
 [tasks.check]
-description = "Full verification gate (version-check, lint, build, test, menubar-test)"
+description = "Full verification gate (version-check, lint, build, test)"
+# One after the other: Blood stops a build when another one starts in the same workspace.
 run = [
   { task = "version-check" },
   { task = "lint" },
   { task = "build" },
   { task = "test" },
-  { task = "menubar-test" },
 ]
 
-[tasks.menubar-core]
-description = "Build the Rust core archive that the menubar app links"
-run = [
-  "cargo build --release --locked -p insomniac-ffi",
-  "mkdir -p apps/menubar/vendor/lib",
-  "cp target/release/libinsomniac_ffi.a apps/menubar/vendor/lib/",
-]
-
-[tasks.menubar-check]
-description = "Typecheck and lint the menubar app"
-dir = "apps/menubar"
-run = ["blood check", "blood lint"]
-
-[tasks.menubar-test]
-description = "Run the menubar app's tests"
-depends = ["menubar-core"]
-dir = "apps/menubar"
-run = "blood test"
+[tasks.cli-verify]
+description = "Run the built insomniac command on this Mac with a temporary home"
+run = "./scripts/check-cli.sh"
 
 [tasks.menubar-dev]
 description = "Build Insomniac.app and run it with its log in the terminal"
@@ -94,11 +73,10 @@ run = "./scripts/bundle-menubar.sh"
 
 [tasks.menubar-build-nobundle]
 description = "Compile the release menubar binary without bundling"
-depends = ["menubar-core"]
-dir = "apps/menubar"
-# Only here, because Rust reads it too, and the CLI runs on older versions.
-env = { MACOSX_DEPLOYMENT_TARGET = "27.0" }
-run = "blood build menubar.main --release -o ../../target/release/insomniac-menubar"
+run = [
+  "mkdir -p target/release",
+  "blood build menubar.main --release -o target/release/insomniac-menubar",
+]
 
 [tasks.menubar-verify]
 description = "Check the built Insomniac.app and launch it with a temporary home"

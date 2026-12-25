@@ -108,8 +108,8 @@ pub fn session_toggle_label(active: bool) -> str { if active { "Stop" } else { "
 @derive(Eq, Show)
 pub struct UsageLabels { session_blinks: str, total_blinks: str, average_blinks: str }
 
-pub fn UsageLabels.from_counts(session_blinks: u64, metrics: Metrics) -> UsageLabels {
-    let average = std.text.fmt_f64_fixed_ties_even(metrics.average_blinks_per_session, 2)
+pub fn UsageLabels.from_counts(session_blinks: u64, metrics: insomniac.Metrics) -> UsageLabels {
+    let average = std.text.fmt_f64_fixed_ties_even(metrics.average_blinks_per_session(), 2)
     UsageLabels {
         session_blinks: "Session Blinks: $session_blinks"
         total_blinks: "All-time Blinks: ${metrics.total_blinks}"

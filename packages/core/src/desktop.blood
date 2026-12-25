@@ -1,0 +1,92 @@
+/// The cursor, the displays and the user's last input, from CoreGraphics.
+namespace insomniac
+
+/// A place on the desktop that all displays share, in points from the main display's top left.
+@repr(C) @derive(Copy, Eq, Show)
+pub struct Point { pub x: f64, pub y: f64 }
+
+/// The places that the cursor can be on one display.
+@derive(Copy, Eq, Show)
+pub struct Bounds { pub min: Point, pub max: Point }
+
+@derive(Copy, Eq)
+pub enum CursorError { CGEventCreateFailed, CursorMoveFailed }
+
+/// Shows the name that the command prints.
+impl std.Show for CursorError {
+    fn show(e: CursorError, mut out: str) {
+        out.push(match e { .CGEventCreateFailed => "CGEventCreateFailed", .CursorMoveFailed => "CursorMoveFailed" })
+    }
+}
+
+pub shareable service Desktop default Desktop.Live {
+    fn cursor() -> Point fails { CursorError };
+    fn move_cursor(to: Point) fails { CursorError };
+    /// The bounds of the display that `p` is on, or of the main display if it's on none.
+    fn bounds_at(p: Point) -> Bounds;
+    /// Seconds since the user last pressed a key, moved the mouse or anything like that.
+    fn idle_seconds() -> f64;
+}
+
+/// A CoreFoundation object.
+@repr(transparent) @derive(Copy)
+priv struct CFObject { priv raw: u64 }
+
+@repr(C) @derive(Copy)
+priv struct CGSize { width: f64, height: f64 }
+
+@repr(C) @derive(Copy)
+priv struct CGRect { origin: Point, size: CGSize }
+
+@target(os: "macos")
+priv shareable extern service CoreGraphics {
+    fn event_create(source: Option<CFObject>) -> Option<CFObject> = "CGEventCreate"
+    fn event_location(event: CFObject) -> Point = "CGEventGetLocation"
+    fn seconds_since_input(state: i32, event_type: u32) -> f64 = "CGEventSourceSecondsSinceLastEventType"
+    fn displays_at(move p: Point, max: u32, @ptr mut displays: [u32], mut count: u32) -> i32 = "CGGetDisplaysWithPoint"
+    fn main_display() -> u32 = "CGMainDisplayID"
+    fn display_bounds(display: u32) -> CGRect = "CGDisplayBounds"
+    fn move_cursor(display: u32, move p: Point) -> i32 = "CGDisplayMoveCursorToPoint"
+    fn release(object: CFObject) = "CFRelease"
+}
+
+/// `kCGEventSourceStateCombinedSessionState`: input from the hardware and from programs.
+priv const COMBINED_SESSION_STATE: i32 = 0
+/// `kCGAnyInputEventType`.
+priv const ANY_INPUT: u32 = 0xFFFF_FFFF
+
+/// Anywhere but on macOS there is no cursor to read, and no input.
+pub layer Desktop.Live: Desktop needs { CoreGraphics } {
+    fn cursor() -> Point fails { CursorError } {
+        if !(std.os.target() is .MacOs) { fail .CGEventCreateFailed }
+        let .Some(event) = CoreGraphics.event_create(.None) else { fail .CGEventCreateFailed }
+        let at = CoreGraphics.event_location(event)
+        CoreGraphics.release(event)
+        at
+    }
+    fn move_cursor(to: Point) fails { CursorError } {
+        if !(std.os.target() is .MacOs) { fail .CursorMoveFailed }
+        let display = display_at(to)
+        let origin = CoreGraphics.display_bounds(display).origin
+        let status = CoreGraphics.move_cursor(display, Point { x: to.x - origin.x, y: to.y - origin.y })
+        if status != 0 { fail .CursorMoveFailed }
+    }
+    fn bounds_at(p: Point) -> Bounds {
+        if !(std.os.target() is .MacOs) { return Bounds { min: p, max: p } }
+        let rect = CoreGraphics.display_bounds(display_at(p))
+        let last = Point { x: rect.origin.x + rect.size.width - 1.0, y: rect.origin.y + rect.size.height - 1.0 }
+        Bounds { min: rect.origin, max: last }
+    }
+    fn idle_seconds() -> f64 {
+        if !(std.os.target() is .MacOs) { return std.f64.INFINITY }
+        CoreGraphics.seconds_since_input(COMBINED_SESSION_STATE, ANY_INPUT)
+    }
+}
+
+priv fn display_at(p: Point) -> u32 needs { CoreGraphics } {
+    if !(std.os.target() is .MacOs) { return 0 }
+    let displays: [u32; 1] = [0]
+    let count: u32 = 0
+    let status = CoreGraphics.displays_at(p, 1, mut displays, mut count)
+    if status == 0 && count > 0 { displays[0] } else { CoreGraphics.main_display() }
+}

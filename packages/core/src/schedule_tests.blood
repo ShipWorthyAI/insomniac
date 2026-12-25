@@ -1,0 +1,65 @@
+namespace insomniac
+
+/// A time in June 2026, whose 28th is a Sunday, as `28T09:00`.
+priv fn june(text: str) -> std.time.DateTime fails { std.Malformed } {
+    std.time.utc(std.time.parse_rfc3339("2026-06-$text:00Z")?)
+}
+
+priv fn hours(start: str, end: str, weekdays: Option<str>) -> Schedule fails { ConfigError } {
+    Schedule.from_config(Config {
+        schedule_start: .Some(start.clone()), schedule_end: .Some(end.clone()), schedule_weekdays: weekdays.clone(), ..Config {},
+    })?
+}
+
+test "times are HH:MM on a 24-hour clock" {
+    assert parse_time_of_day("00:00")? == 0
+    assert parse_time_of_day("09:05")? == 545
+    assert parse_time_of_day(" 23:59 ")? == 1439
+    for text in ["", "9:00", "09:0", "0900", "24:00", "09:60", "09:00:00", "+9:00", "ab:cd", "09 00"] {
+        assert (try { let _ = parse_time_of_day(text)?; "" } catch { e => "$e" }) == "InvalidSchedule"
+    }
+}
+
+test "weekdays are names or bits" {
+    for (text, bits) in [
+        ("", 0u32), ("  ", 0), ("mon,fri", 17), ("Monday, FRIDAY,", 17), ("weekdays", 31), ("weekends", 96),
+        ("weekdays,sat,sun", 127), ("tue,wed,thu", 14), ("1", 1), ("127", 127),
+    ] {
+        assert parse_weekdays(text)? == bits
+    }
+    for text in ["0", "128", "noday", ",", "mon fri", "-1"] {
+        assert (try { let _ = parse_weekdays(text)?; "" } catch { e => "$e" }) == "InvalidSchedule"
+    }
+}
+
+test "the start is part of the schedule and the end isn't" {
+    let schedule = hours("09:00", "17:00", .None)?
+    for (time, allowed) in [("08:59", false), ("09:00", true), ("10:00", true), ("16:59", true), ("17:00", false), ("18:00", false)] {
+        assert schedule.allows(june("28T$time")?) == allowed
+    }
+}
+
+test "a schedule can go past midnight" {
+    let schedule = hours("22:00", "06:00", .None)?
+    for (time, allowed) in [("23:00", true), ("00:00", true), ("05:59", true), ("06:00", false), ("12:00", false), ("21:59", false), ("22:00", true)] {
+        assert schedule.allows(june("28T$time")?) == allowed
+    }
+}
+
+test "a schedule from a time to itself allows nothing" {
+    let schedule = hours("09:00", "09:00", .None)?
+    assert !schedule.allows(june("28T09:00")?)
+}
+
+test "only some weekdays" {
+    let schedule = hours("09:00", "17:00", .Some("mon"))?
+    assert !schedule.allows(june("28T10:00")?)
+    assert schedule.allows(june("29T10:00")?)
+    assert !schedule.allows(june("30T10:00")?)
+    assert hours("09:00", "17:00", .Some("64"))?.allows(june("28T10:00")?)
+}
+
+test "weekdays without hours don't matter" {
+    assert Schedule {}.allows(june("28T03:00")?)
+    assert Schedule.from_config(Config { schedule_weekdays: .Some("mon"), ..Config {} })?.allows(june("28T03:00")?)
+}

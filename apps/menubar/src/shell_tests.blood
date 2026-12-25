@@ -6,12 +6,14 @@ priv fn header_defines(header: str, name: str, code: u32) -> bool {
 }
 
 test "the shell's numbers match its header" {
-    let header = provide { std.sys.Host } { std.sys.Fs.read_text("native/shell.h")? }
+    let path = "apps/menubar/native/shell.h"
+    let header = provide { std.sys.SystemFs } {
+        std.sys.Fs.read_text(if std.sys.Fs.exists(path)? { path } else { "native/shell.h" })?
+    }
     for (name, code) in [
         ("EVENT_LAUNCHED", EVENT_LAUNCHED), ("EVENT_CHOSEN", EVENT_CHOSEN), ("EVENT_TICK", EVENT_TICK),
-        ("EVENT_ELAPSED", EVENT_ELAPSED), ("EVENT_CORE_READY", EVENT_CORE_READY),
-        ("EVENT_WILL_SLEEP", EVENT_WILL_SLEEP), ("EVENT_DID_WAKE", EVENT_DID_WAKE),
-        ("EVENT_SECOND_LAUNCH", EVENT_SECOND_LAUNCH), ("EVENT_QUITTING", EVENT_QUITTING),
+        ("EVENT_ELAPSED", EVENT_ELAPSED), ("EVENT_WILL_SLEEP", EVENT_WILL_SLEEP),
+        ("EVENT_DID_WAKE", EVENT_DID_WAKE), ("EVENT_SECOND_LAUNCH", EVENT_SECOND_LAUNCH), ("EVENT_QUITTING", EVENT_QUITTING),
         ("ROW_LABEL", RowKind.Label.code()), ("ROW_ACTION", RowKind.Action.code()),
         ("ROW_SUBMENU", RowKind.Submenu.code()), ("ROW_SEPARATOR", RowKind.Separator.code()),
         ("ROW_QUIT", RowKind.Quit.code()), ("ICON_INACTIVE", TrayIcon.Inactive.code()),

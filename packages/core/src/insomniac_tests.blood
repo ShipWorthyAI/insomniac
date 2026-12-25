@@ -1,0 +1,18 @@
+namespace insomniac
+
+test "the version is the package's" {
+    provide { std.sys.SystemFs } {
+        let path = "packages/core/package.blood"
+        let manifest = std.sys.Fs.read_text(if std.sys.Fs.exists(path)? { path } else { "package.blood" })?
+        assert manifest.contains("\n    version: \"$VERSION\"\n")
+    }
+}
+
+test "numbers are only digits, and fit" {
+    assert parse_digits("0") == .Some(0)
+    assert parse_digits("1000") == .Some(1000)
+    assert parse_digits("4294967295") == .Some(4294967295)
+    for text in ["", "1_000", "1__0", "+5", "-5", " 5", "5 ", "five", "4294967296", "99999999999999999999999"] {
+        assert parse_digits(text) == .None
+    }
+}

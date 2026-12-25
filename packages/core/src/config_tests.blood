@@ -1,0 +1,201 @@
+namespace insomniac
+
+const PATH: str = "/Users/me/Library/Application Support/insomniac/config.json"
+
+/// The error that reading `text` gives, or "" for none.
+priv fn problem(text: str, format: Format) -> str {
+    try { let _ = Overrides.parse(text, format)?; "" } catch { e => "$e" }
+}
+
+priv fn refused(cfg: Config) -> str { try { cfg.validate()?; "" } catch { e => "$e" } }
+
+test "the defaults" {
+    assert Config {} == Config {
+        interval_minutes: 3, dry_run: false, verbose: false, allow_display_sleep: true, idle_threshold_seconds: 0,
+        schedule_start: .None, schedule_end: .None, schedule_weekdays: .None,
+    }
+}
+
+test "every format gives every setting" {
+    let expected = Overrides {
+        interval_minutes: .Some(5), dry_run: .Some(true), verbose: .Some(false), allow_display_sleep: .Some(false),
+        idle_threshold_seconds: .Some(45), schedule_start: .Some("09:00"), schedule_end: .Some("17:30"),
+        schedule_weekdays: .Some("mon,fri"),
+    }
+    let json = """
+    {"interval": 5, "dry_run": true, "verbose": false, "allow_display_sleep": false, "idle_threshold_seconds": 45,
+     "schedule_start": "09:00", "schedule_end": "17:30", "schedule_weekdays": "mon,fri"}
+    """
+    assert Overrides.parse(json, .Json)? == expected
+    let toml = """
+    interval = 5
+    dry_run = true
+    verbose = false
+    allow_display_sleep = false
+    idle_threshold_seconds = 45
+    schedule_start = "09:00"
+    schedule_end = '17:30'
+    schedule_weekdays = "mon,fri"
+    """
+    assert Overrides.parse(toml, .Toml)? == expected
+    let yaml = """
+    ---
+    interval: 5
+    dry_run: true
+    verbose: false
+    allow_display_sleep: false
+    idle_threshold_seconds: 45
+    schedule_start: "09:00"
+    schedule_end: 17:30
+    schedule_weekdays: mon,fri
+    """
+    assert Overrides.parse(yaml, .Yaml)? == expected
+}
+
+test "settings that aren't given stay as they are" {
+    for (text, format) in [("{}", Format.Json), ("{\"interval\": null, \"schedule_start\": null}", Format.Json), ("", Format.Toml), ("", Format.Yaml)] {
+        assert Overrides.parse(text, format)? == Overrides {}
+    }
+    let base = Config { interval_minutes: 9, verbose: true, schedule_weekdays: .Some("sun"), ..Config {} }
+    assert base.with_overrides(Overrides {}) == base
+    assert base.with_overrides(Overrides { interval_minutes: .Some(2), verbose: .Some(false) })
+        == Config { interval_minutes: 2, schedule_weekdays: .Some("sun"), ..Config {} }
+}
+
+test "the interval has two names in JSON, and the longer one wins" {
+    assert Overrides.parse("{\"interval_minutes\": 7}", .Json)?.interval_minutes == .Some(7)
+    assert Overrides.parse("{\"interval_minutes\": 7, \"interval\": 5}", .Json)?.interval_minutes == .Some(7)
+}
+
+test "JSON that isn't a config" {
+    assert problem("{\"foo\": 1}", .Json) == "UnknownField"
+    for text in ["", "{", "[]", "{\"interval\": \"5\"}", "{\"interval\": -1}", "{\"interval\": 1.5}", "{\"dry_run\": 1}", "{} x"] {
+        assert problem(text, .Json) == "JsonParse"
+    }
+}
+
+test "TOML and YAML keys and booleans have other spellings" {
+    let text = """
+    INTERVAL_MINUTES = 8
+    dry-run = Yes
+    Verbose = off
+    allow-display-sleep = NO
+    idle_threshold = 30
+    """
+    assert Overrides.parse(text, .Toml)? == Overrides {
+        interval_minutes: .Some(8), dry_run: .Some(true), verbose: .Some(false), allow_display_sleep: .Some(false),
+        idle_threshold_seconds: .Some(30),
+    }
+}
+
+test "comments, blank lines and carriage returns are skipped" {
+    let toml = "# leading\r\n\r\ninterval = 3\r\ndry_run = true # inline\n; semicolon\n  \t\nverbose = false ; end"
+    assert Overrides.parse(toml, .Toml)?
+        == Overrides { interval_minutes: .Some(3), dry_run: .Some(true), verbose: .Some(false) }
+    let yaml = "# leading\ninterval: 4\ndry_run: false # inline\n--- \nverbose: true"
+    assert Overrides.parse(yaml, .Yaml)?
+        == Overrides { interval_minutes: .Some(4), dry_run: .Some(false), verbose: .Some(true) }
+}
+
+test "lines that aren't settings" {
+    for (value, error) in [
+        ("interval", "MalformedConfigLine"), ("interval SEP", "InvalidNumber"), ("interval SEP five", "InvalidNumber"),
+        ("interval SEP 1_000", "InvalidNumber"), ("interval SEP +5", "InvalidNumber"),
+        ("dry_run SEP maybe", "InvalidBoolean"), ("Foo SEP 1", "UnknownConfigKey: Foo"),
+    ] {
+        assert problem("verbose = true\n${std.text.replace(value, "SEP", "=")}\n", .Toml) == error
+        assert problem("verbose: true\n${std.text.replace(value, "SEP", ":")}\n", .Yaml) == error
+    }
+}
+
+test "the interval must be a whole number of minutes that fits" {
+    assert refused(Config { interval_minutes: 0, ..Config {} }) == "InvalidInterval"
+    assert refused(Config { interval_minutes: MAX_INTERVAL_MINUTES + 1, ..Config {} }) == "InvalidInterval"
+    assert refused(Config { interval_minutes: 1, ..Config {} }) == ""
+    assert refused(Config { interval_minutes: MAX_INTERVAL_MINUTES, ..Config {} }) == ""
+    assert MAX_INTERVAL_MINUTES.to_u64() == std.u64.MAX / MINUTE_NS
+}
+
+test "the schedule must make sense" {
+    assert refused(Config { schedule_start: .Some("09:00"), ..Config {} }) == "InvalidSchedule"
+    assert refused(Config { schedule_end: .Some("09:00"), ..Config {} }) == "InvalidSchedule"
+    assert refused(Config { schedule_weekdays: .Some("noday"), ..Config {} }) == "InvalidSchedule"
+    assert refused(Config { schedule_start: .Some("09:00"), schedule_end: .Some("17:00"), ..Config {} }) == ""
+}
+
+test "saved settings are the ones that load" {
+    provide { insomniac.fakes.Mac } {
+        insomniac.fakes.move_in()
+        assert config_path()? == PATH
+        let cfg = Config { interval_minutes: 5, dry_run: true, verbose: true, allow_display_sleep: false, ..Config {} }
+        cfg.save(PATH)?
+        assert Config.load(PATH)? == cfg
+        assert std.sys.Fs.read_text(PATH)? == """
+        {
+          "interval": 5,
+          "dry_run": true,
+          "verbose": true,
+          "allow_display_sleep": false,
+          "idle_threshold_seconds": 0
+        }
+        """
+        let scheduled = Config {
+            idle_threshold_seconds: 60, schedule_start: .Some("09:00"), schedule_end: .Some("17:00"),
+            schedule_weekdays: .Some("weekdays"), ..Config {},
+        }
+        scheduled.save(PATH)?
+        assert Config.load(PATH)? == scheduled
+    }
+}
+
+test "saving to a link changes the file that it leads to" {
+    provide { insomniac.fakes.Mac } {
+        insomniac.fakes.write_shared_file("config.json", "")?
+        std.sys.Fs.remove(PATH)?
+        std.sys.write_text("/Users/me/dotfiles.json", "{}")?
+        std.sys.Fs.symlink("/Users/me/dotfiles.json", PATH)?
+        let cfg = Config { interval_minutes: 5, ..Config {} }
+        cfg.save(PATH)?
+        assert std.sys.Fs.read_link(PATH)? == "/Users/me/dotfiles.json"
+        assert Config.load("/Users/me/dotfiles.json")? == cfg
+    }
+}
+
+test "settings that aren't valid aren't saved" {
+    provide { insomniac.fakes.Mac } {
+        insomniac.fakes.move_in()
+        Config {}.save(PATH)?
+        let error = try { Config { interval_minutes: 0, ..Config {} }.save(PATH)?; "" } catch { e => "$e" }
+        assert error == "InvalidInterval"
+        assert Config.load(PATH)? == Config {}
+    }
+}
+
+test "the app has defaults without a config file, and complains about a bad one" {
+    provide { insomniac.fakes.Mac } {
+        insomniac.fakes.move_in()
+        assert Config.load(PATH)? == Config {}
+        for (text, error) in [("{", "JsonParse"), ("{\"interval\": 0}", "InvalidInterval"), ("{\"a\": 1}", "UnknownField")] {
+            insomniac.fakes.write_shared_file("config.json", text)?
+            assert (try { let _ = Config.load(PATH)?; "" } catch { e => "$e" }) == error
+        }
+    }
+}
+
+test "the extension says what format a file has" {
+    provide { insomniac.fakes.Mac } {
+        for (path, text) in [("/a.json", "{\"interval\": 6}"), ("/a.toml", "interval = 6"), ("/a.yaml", "interval: 6"), ("/a.b.yml", "interval: 6")] {
+            std.sys.write_text(path, text)?
+            assert Overrides.load(path)? == Overrides { interval_minutes: .Some(6) }
+        }
+        for (path, error) in [("/missing.json", "Io"), ("/missing.JSON", "UnknownConfigFormat"), ("/a", "UnknownConfigFormat"), ("/a.txt", "UnknownConfigFormat")] {
+            assert (try { let _ = Overrides.load(path)?; "" } catch { e => "$e" }) == error
+        }
+    }
+}
+
+test "without a home folder there's no config file" {
+    provide { insomniac.fakes.Mac } {
+        assert (try { let _ = config_path()?; "" } catch { e => "$e" }) == "HOME is not set"
+    }
+}

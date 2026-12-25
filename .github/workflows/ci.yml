@@ -25,13 +25,11 @@ jobs:
       - name: Install pinned tools
         run: mise install
 
-      - name: Install Rust verification components
-        run: mise exec -- rustup component add rustfmt clippy
-
       - name: Run verification gate
         run: mise run check
 
-  # Separate from the gate, so that a lint or unit test failure doesn't hide whether the app works.
+  # Separate from the gate, so that a lint or unit test failure doesn't hide whether the app and the
+  # command work.
   macos-app:
     name: Build and test macOS app
     runs-on: xcode-27 # macOS 27
@@ -49,6 +47,14 @@ jobs:
 
       - name: Check and launch menubar app
         run: mise run menubar-verify
+
+      - name: Build CLI
+        if: ${{ !cancelled() }}
+        run: mise run build
+
+      - name: Run CLI
+        if: ${{ !cancelled() }}
+        run: mise run cli-verify
 
       - name: Upload unsigned DMG
         if: ${{ !cancelled() }}

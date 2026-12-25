@@ -1,9 +1,8 @@
 /* The parts of macOS the menubar app needs: a status item with a menu, the run loop, power
  * assertions and sleep notifications. `src/shell.blood` is the only caller.
  *
- * Threads: call everything on the main thread, except `insomniac_shell_core_ready`, which any
- * thread may call. Events are delivered on the main thread, one at a time, and none is delivered
- * from inside a call to this file.
+ * Threads: call everything on the main thread. Events are delivered there too, one at a time, and
+ * none is delivered from inside a call to this file.
  *
  * Memory: text is UTF-8 with an explicit length and no terminator, and is copied before the call
  * returns. The shell keeps no pointer the caller owns.
@@ -22,11 +21,10 @@ enum {
     INSOMNIAC_EVENT_CHOSEN = 2, /* value: the row's item */
     INSOMNIAC_EVENT_TICK = 3,
     INSOMNIAC_EVENT_ELAPSED = 4, /* value: the token */
-    INSOMNIAC_EVENT_CORE_READY = 5,
-    INSOMNIAC_EVENT_WILL_SLEEP = 6,
-    INSOMNIAC_EVENT_DID_WAKE = 7,
-    INSOMNIAC_EVENT_SECOND_LAUNCH = 8,
-    INSOMNIAC_EVENT_QUITTING = 9,
+    INSOMNIAC_EVENT_WILL_SLEEP = 5,
+    INSOMNIAC_EVENT_DID_WAKE = 6,
+    INSOMNIAC_EVENT_SECOND_LAUNCH = 7,
+    INSOMNIAC_EVENT_QUITTING = 8,
 };
 
 enum {
@@ -54,9 +52,6 @@ typedef struct {
 /* Runs the app, calling `on_event(app, kind, value)` for every event. Doesn't return: AppKit exits
  * the process once `INSOMNIAC_EVENT_QUITTING` has been handled. */
 void insomniac_shell_run(InsomniacShellCallback on_event, uint64_t app);
-
-/* Queues `INSOMNIAC_EVENT_CORE_READY`. Never blocks. */
-void insomniac_shell_core_ready(void);
 
 /* Quits after the current event. */
 void insomniac_shell_quit(void);

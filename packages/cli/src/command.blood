@@ -1,0 +1,111 @@
+/// What the arguments ask for. `docs/CLI_CONTRACT.md` specifies them, and section 4 is `HELP`.
+namespace insomniac.cli
+
+pub const HELP: str = """
+insomniac - macOS cursor blink to keep the machine awake
+
+Usage:
+  insomniac --interval 3 --dry-run --verbose
+  insomniac --config config.json
+
+Options:
+  --interval <minutes>   Interval between blinks (default: 3)
+  --dry-run              Log actions without moving the cursor
+  --verbose              Enable debug logging
+  --config <path>        Load config file (json, toml, yaml)
+  --idle-threshold <sec> Skip blink while user active within N seconds (0=off)
+  --schedule-start <HH:MM> Daily blink window start (requires --schedule-end)
+  --schedule-end <HH:MM>   Daily blink window end (requires --schedule-start)
+  --schedule-weekdays <d>  Weekday mask: mon,tue or weekdays (optional)
+  --once                 Perform one blink cycle and exit
+  --status               Print effective config and runtime state, then exit
+  --version, -V          Show version
+  --help, -h             Show this help
+
+"""
+
+@derive(Eq, Show)
+pub struct Command {
+    help: bool = false
+    version: bool = false
+    status: bool = false
+    once: bool = false
+    config_path: Option<str> = .None
+    settings: insomniac.Overrides = insomniac.Overrides {}
+}
+
+@derive(Copy, Eq)
+pub enum ArgumentError { UnknownArgument, MissingValue, InvalidValue }
+
+/// Shows the name that the command prints.
+impl std.Show for ArgumentError {
+    fn show(e: ArgumentError, mut out: str) {
+        out.push(match e {
+            .UnknownArgument => "UnknownArgument"
+            .MissingValue => "MissingValue"
+            .InvalidValue => "InvalidValue"
+        })
+    }
+}
+
+/// The options that take a value, as `--name value` or `--name=value`.
+priv const VALUE_OPTIONS: [str; 6] = [
+    "--interval", "--config", "--idle-threshold", "--schedule-start", "--schedule-end", "--schedule-weekdays",
+]
+
+/// Reads the arguments from left to right. The last value given for an option counts.
+pub fn Command.parse(args: [str]) -> Command fails { ArgumentError } {
+    let command = Command {}
+    let i: u64 = 0
+    while i < args.len() {
+        let arg = args[i]
+        i += 1
+        match arg {
+            "--help" | "-h" => command.help = true,
+            "--version" | "-V" => command.version = true,
+            "--status" => command.status = true,
+            "--once" => command.once = true,
+            "--dry-run" => command.settings.dry_run = .Some(true),
+            "--verbose" => command.settings.verbose = .Some(true),
+            _ => {
+                let parts = std.text.split_once(arg, "=") catch {
+                    std.NotFound { .. } => std.text.Pair { before: arg.clone(), after: "" }
+                }
+                if !VALUE_OPTIONS.any({ name => name == parts.before }) { fail .UnknownArgument }
+                if parts.before != arg {
+                    command.set(parts.before, parts.after)?
+                } else {
+                    if i == args.len() { fail .MissingValue }
+                    command.set(arg, args[i])?
+                    i += 1
+                }
+            }
+        }
+    }
+    command
+}
+
+priv fn Command.set(mut c: Command, option: str, value: str) fails { ArgumentError } {
+    match option {
+        "--interval" => c.settings.interval_minutes = .Some(parse_number(value)?),
+        "--idle-threshold" => c.settings.idle_threshold_seconds = .Some(parse_number(value)?),
+        "--config" => c.config_path = .Some(value.clone()),
+        "--schedule-start" => c.settings.schedule_start = .Some(value.clone()),
+        "--schedule-end" => c.settings.schedule_end = .Some(value.clone()),
+        _ => c.settings.schedule_weekdays = .Some(value.clone()),
+    }
+}
+
+/// Reads a number of minutes or seconds. Both have the same limit.
+priv fn parse_number(text: str) -> u32 fails { ArgumentError } {
+    let .Some(n) = insomniac.parse_digits(text) else { fail .InvalidValue }
+    if n > insomniac.MAX_INTERVAL_MINUTES { fail .InvalidValue }
+    n
+}
+
+/// The settings that the command runs with: the defaults, then the config file, then the arguments.
+pub fn Command.config(c: Command) -> insomniac.Config needs { std.sys.Fs } fails { insomniac.ConfigError } {
+    let cfg = insomniac.Config {}
+    if c.config_path is .Some(path) { cfg = cfg.with_overrides(insomniac.Overrides.load(path)?) }
+    cfg.with_overrides(c.settings)
+}

@@ -1,18 +1,42 @@
 namespace menubar
 
-const SECOND: i64 = 1_000_000_000
 const LOGIN_ARGS: [str; 2] = ["insomniac-menubar", STARTED_AT_LOGIN_ARG]
 const MANUAL_ARGS: [str; 1] = ["insomniac-menubar"]
 
-/// An app that has finished launching, opened by the user.
-priv fn launched() -> App needs { Core, Shell, Power, LoginItem, AppLog, std.sys.Clock } {
+/// An app that has finished launching, opened by a user with a home folder.
+priv fn launched() -> App needs { Outside, std.sys.Env.TestControl } {
+    insomniac.fakes.move_in()
     let app = App.new()
     app.handle(.Launched, MANUAL_ARGS)
     app
 }
 
-priv fn App.send(mut app: App, event: ShellEvent) needs { Core, Shell, Power, LoginItem, AppLog, std.sys.Clock } {
-    app.handle(event, MANUAL_ARGS)
+priv fn App.send(mut app: App, event: ShellEvent) needs { Outside } { app.handle(event, MANUAL_ARGS) }
+
+/// Lets the seconds of a session pass, each with its tick.
+priv fn App.run_for(mut app: App, seconds: u32) needs { Outside, std.sys.Clock.TestControl } {
+    for _ in 0..seconds {
+        std.sys.Clock.Test.advance(std.time.seconds(1))
+        app.send(.Tick)
+    }
+}
+
+/// How often the cursor has moved and gone back since the last call.
+priv fn blinks() -> u64 needs { insomniac.fakes.DesktopControl } { insomniac.fakes.DesktopControl.take_moves().len() / 2 }
+
+/// The sessions and blinks in the metrics file.
+priv fn counts() -> (u64, u64) needs { std.sys.Fs, std.sys.Env } {
+    let metrics = insomniac.Metrics.load()
+    (metrics.session_count, metrics.total_blinks)
+}
+
+priv fn saved_config() -> insomniac.Config needs { std.sys.Fs, std.sys.Env } fails { insomniac.ConfigError, insomniac.FileError } {
+    insomniac.Config.load(insomniac.config_path()?)?
+}
+
+/// Makes the core's files impossible to write, by putting a folder where each would be.
+priv fn block_files() needs { std.sys.Fs } fails { std.sys.IoError } {
+    for name in ["config.json", "metrics.json", "status.json"] { insomniac.fakes.block_shared_file(name)? }
 }
 
 test "launching shows the menu and starts no session" {
@@ -30,7 +54,7 @@ test "launching shows the menu and starts no session" {
         assert ShellControl.menu(.Some(.Developer)) == ["Dry Run", "Verbose logging"]
         assert ShellControl.checked() == [.Interval3, .AllowDisplaySleep]
         assert ShellControl.is_watching_power()
-        assert CoreControl.starts() == []
+        assert blinks() == 0 && counts() == (0, 0)
         assert LogControl.lines() == [
             "INFO Loaded config (interval: 3 min, dry_run: false, verbose: false)",
             "INFO Registered for system sleep/wake power notifications",
@@ -40,10 +64,23 @@ test "launching shows the menu and starts no session" {
 
 test "a config problem is logged and the app still launches" {
     provide { Fakes } {
-        CoreControl.set_problem("failed to load config: bad json")
+        insomniac.fakes.write_shared_file("config.json", "{")?
         let _app = launched()
-        assert LogControl.lines()[0] == "WARN failed to load config: bad json"
+        assert LogControl.lines()[0]
+            == "WARN Failed to load config from /Users/me/Library/Application Support/insomniac/config.json: JsonParse"
+        assert ShellControl.checked() == [.Interval3, .AllowDisplaySleep]
         assert ShellControl.menu(.None).len() == 11
+    }
+}
+
+test "without a home folder the app has the defaults" {
+    provide { Fakes } {
+        let app = App.new()
+        app.handle(.Launched, MANUAL_ARGS)
+        assert LogControl.lines()[0] == "WARN Failed to resolve config path: HOME is not set"
+        app.send(.Chosen(.DryRun))
+        assert LogControl.lines()[3] == "ERROR menu handler error: HOME is not set"
+        assert ShellControl.checked() == [.Interval3, .AllowDisplaySleep, .DryRun]
     }
 }
 
@@ -61,9 +98,10 @@ test "a launch that fails is logged and quits" {
 test "a login launch starts a session when enabled" {
     provide { Fakes } {
         LoginItemControl.set_enabled(true)
+        insomniac.fakes.move_in()
         let app = App.new()
         app.handle(.Launched, LOGIN_ARGS)
-        assert CoreControl.starts() == [1]
+        assert blinks() == 1 && counts() == (1, 1)
         assert LoginItemControl.enables() == 1
     }
 }
@@ -72,16 +110,17 @@ test "a manual launch refreshes the registration without starting a session" {
     provide { Fakes } {
         LoginItemControl.set_enabled(true)
         let _app = launched()
-        assert CoreControl.starts() == []
+        assert counts() == (0, 0)
         assert LoginItemControl.enables() == 1
     }
 }
 
 test "disabled start at login neither refreshes the registration nor starts a session" {
     provide { Fakes } {
+        insomniac.fakes.move_in()
         let app = App.new()
         app.handle(.Launched, LOGIN_ARGS)
-        assert CoreControl.starts() == []
+        assert counts() == (0, 0)
         assert LoginItemControl.enables() == 0
         assert !LoginItem.is_enabled()
     }
@@ -92,7 +131,7 @@ test "turning on start at login starts a session" {
         let app = launched()
         app.send(.Chosen(.StartAtLogin))
         assert LoginItem.is_enabled()
-        assert CoreControl.starts() == [1]
+        assert counts() == (1, 1)
         assert ShellControl.checked() == [.Interval3, .StartAtLogin, .AllowDisplaySleep]
     }
 }
@@ -103,7 +142,7 @@ test "turning off start at login doesn't start a session" {
         let app = launched()
         app.send(.Chosen(.StartAtLogin))
         assert !LoginItem.is_enabled()
-        assert CoreControl.starts() == []
+        assert counts() == (0, 0)
         assert ShellControl.checked() == [.Interval3, .AllowDisplaySleep]
     }
 }
@@ -113,7 +152,7 @@ test "start at login stays off when registering fails" {
         let app = launched()
         LoginItemControl.fail_enable("disk full")
         app.send(.Chosen(.StartAtLogin))
-        assert CoreControl.starts() == []
+        assert counts() == (0, 0)
         assert ShellControl.checked() == [.Interval3, .AllowDisplaySleep]
         assert LogControl.lines()[2] == "ERROR menu handler error: disk full"
     }
@@ -126,9 +165,9 @@ test "quitting stops the session and releases the assertion" {
         let app = launched()
         app.send(.Chosen(.Active))
         app.send(.Quitting)
-        assert !Core.engine_is_running()
+        assert app.engine is .None
         assert PowerControl.released() == [10]
-        assert !CoreControl.has_status()
+        assert insomniac.RunningSession.find() is .None
     }
 }
 
@@ -138,11 +177,10 @@ test "only quitting ends the session" {
         app.send(.Chosen(.Active))
         app.send(.Tick)
         app.send(.SecondLaunch)
-        app.send(.CoreReady)
         app.send(.Elapsed(7))
-        assert Core.engine_is_running()
+        assert app.engine is .Some(_)
         assert PowerControl.released() == []
-        assert CoreControl.starts() == [1]
+        assert blinks() == 1
         assert LogControl.lines()[2] == "INFO Insomniac is already running; ignoring second launch"
     }
 }
@@ -156,7 +194,7 @@ test "going to sleep always stops the session" {
             app.send(.Chosen(.Active))
             LoginItemControl.set_enabled(enabled)
             app.send(.WillSleep)
-            assert !Core.engine_is_running()
+            assert app.engine is .None
             assert PowerControl.released() == [10]
         }
     }
@@ -167,7 +205,7 @@ test "waking starts a session when start at login is on" {
         let app = launched()
         LoginItemControl.set_enabled(true)
         app.send(.DidWake)
-        assert CoreControl.starts() == [1]
+        assert counts() == (1, 1)
     }
 }
 
@@ -175,7 +213,7 @@ test "waking doesn't start a session when start at login is off" {
     provide { Fakes } {
         let app = launched()
         app.send(.DidWake)
-        assert CoreControl.starts() == []
+        assert counts() == (0, 0)
     }
 }
 
@@ -185,8 +223,7 @@ test "waking during a session leaves it alone" {
         LoginItemControl.set_enabled(true)
         app.send(.Chosen(.Active))
         app.send(.DidWake)
-        assert CoreControl.starts() == [1]
-        assert CoreControl.metrics_file() == (0, 1)
+        assert blinks() == 1 && counts() == (1, 1)
     }
 }
 
@@ -199,16 +236,16 @@ test "start and stop" {
         assert ShellControl.menu(.None)[0..5] == [
             "[Running for 0:00:00]", "[Blinking in 3:00]", "---", "[Session]", "Stop",
         ]
-        assert ShellControl.icon() == .Some(.Active)
+        assert ShellControl.icon() == .Some(.BlinkClosing)
         assert ShellControl.is_ticking()
-        assert CoreControl.has_status()
+        assert insomniac.RunningSession.find() is .Some(_)
         assert PowerControl.acquired() == [(SYSTEM_IDLE_ASSERTION, ASSERTION_NAME)]
 
         app.send(.Chosen(.Active))
         assert ShellControl.menu(.None)[0..2] == ["[Session]", "Start"]
         assert ShellControl.icon() == .Some(.Inactive)
         assert !ShellControl.is_ticking()
-        assert !CoreControl.has_status()
+        assert insomniac.RunningSession.find() is .None
         assert PowerControl.released() == [10]
     }
 }
@@ -217,9 +254,67 @@ test "every tick updates the status rows" {
     provide { Fakes } {
         let app = launched()
         app.send(.Chosen(.Active))
-        std.sys.Clock.Test.advance(std.time.Duration { ns: 65 * SECOND })
-        app.send(.Tick)
+        app.run_for(65)
         assert ShellControl.menu(.None)[0..2] == ["[Running for 0:01:05]", "[Blinking in 1:55]"]
+    }
+}
+
+test "a session blinks when it starts and then at every interval" {
+    provide { Fakes } {
+        let app = launched()
+        app.send(.Chosen(.Active))
+        assert blinks() == 1
+        app.run_for(179)
+        assert blinks() == 0
+        assert ShellControl.menu(.None)[1] == "[Blinking in 0:01]"
+        app.run_for(1)
+        assert blinks() == 1
+        assert ShellControl.menu(.None)[1] == "[Blinking in 3:00]"
+        app.run_for(360)
+        assert blinks() == 2
+        assert counts() == (1, 4)
+    }
+}
+
+test "a tick that comes a little early or late still takes the turn" {
+    provide { Fakes } {
+        let app = launched()
+        app.send(.Chosen(.Active))
+        assert blinks() == 1
+        for ms in [179_490i64, 20, 180_000] {
+            std.sys.Clock.Test.advance(std.time.Duration { ns: ms * 1_000_000 })
+            app.send(.Tick)
+        }
+        // At 179.49 s it's too early, at 179.51 s it isn't, and the next one is 180 s after that.
+        assert blinks() == 2
+    }
+}
+
+test "a session waits while the user is active, and looks again every second" {
+    provide { Fakes } {
+        insomniac.fakes.write_shared_file("config.json", "{\"idle_threshold_seconds\": 60}")?
+        insomniac.fakes.DesktopControl.set_idle_seconds(5.0)
+        let app = launched()
+        app.send(.Chosen(.Active))
+        app.run_for(200)
+        assert blinks() == 0
+        assert ShellControl.icon() == .Some(.Active)
+        assert ShellControl.menu(.None)[1] == "[Blinking in 0:00]"
+        insomniac.fakes.DesktopControl.set_idle_seconds(60.0)
+        app.run_for(1)
+        assert blinks() == 1
+        assert ShellControl.menu(.None)[1] == "[Blinking in 3:00]"
+    }
+}
+
+test "other processes can see the session" {
+    provide { Fakes } {
+        let app = launched()
+        app.send(.Chosen(.Active))
+        app.run_for(200)
+        assert insomniac.RunningSession.find() == .Some(insomniac.RunningSession {
+            pid: insomniac.fakes.PID, interval_minutes: 3, dry_run: false, verbose: false, next_blink_at_ms: 360_000,
+        })
     }
 }
 
@@ -228,7 +323,7 @@ test "a session that can't keep the Mac awake doesn't start" {
         PowerControl.fail_acquire(-1)
         let app = launched()
         app.send(.Chosen(.Active))
-        assert CoreControl.starts() == []
+        assert counts() == (0, 0)
         assert ShellControl.menu(.None)[1] == "Start"
         assert LogControl.lines()[2..4] == [
             "ERROR failed to acquire keep-awake assertion: keep-awake assertion acquire failed with IOReturn -1",
@@ -241,21 +336,21 @@ test "a new session counts in the metrics, and a config change during it doesn't
     provide { Fakes } {
         let app = launched()
         app.send(.Chosen(.Active))
-        assert CoreControl.metrics_file() == (0, 1)
+        assert counts() == (1, 1)
         app.send(.Chosen(.Interval5))
-        assert CoreControl.starts() == [1, 2]
-        assert CoreControl.metrics_file() == (0, 1)
+        assert counts() == (1, 2)
     }
 }
 
 test "starting a session keeps counts another process added" {
     provide { Fakes } {
-        CoreControl.set_metrics_file(5, 2)
+        insomniac.fakes.write_shared_file("metrics.json", "{\"total_blinks\":5,\"session_count\":2}")?
         let app = launched()
-        CoreControl.set_metrics_file(12, 6)
+        assert ShellControl.menu(.Some(.Usage))[1] == "[All-time Blinks: 5]"
+        insomniac.fakes.write_shared_file("metrics.json", "{\"total_blinks\":12,\"session_count\":6}")?
         app.send(.Chosen(.Active))
-        assert CoreControl.metrics_file() == (12, 7)
-        assert ShellControl.menu(.Some(.Usage))[1] == "[All-time Blinks: 12]"
+        assert counts() == (7, 13)
+        assert ShellControl.menu(.Some(.Usage))[1] == "[All-time Blinks: 13]"
     }
 }
 
@@ -263,14 +358,13 @@ test "a config change keeps the running session's time and blinks" {
     provide { Fakes } {
         let app = launched()
         app.send(.Chosen(.Active))
-        CoreControl.report(.Blinked)
-        app.send(.CoreReady)
-        std.sys.Clock.Test.advance(std.time.Duration { ns: 125 * SECOND })
+        app.run_for(125)
         app.send(.Chosen(.Interval10))
         assert ShellControl.menu(.None)[0..2] == ["[Running for 0:02:05]", "[Blinking in 10:00]"]
-        assert ShellControl.menu(.Some(.Usage))[0] == "[Session Blinks: 1]"
+        // It blinks again when the engine restarts.
+        assert ShellControl.menu(.Some(.Usage))[0] == "[Session Blinks: 2]"
         assert ShellControl.checked() == [.Interval10, .AllowDisplaySleep]
-        assert CoreControl.saved_settings().interval_minutes == 10
+        assert saved_config()?.interval_minutes == 10
         assert LogControl.lines()[2] == "INFO Changing interval to 10 min"
         assert PowerControl.released() == [10]
         assert PowerControl.acquired().len() == 2
@@ -283,37 +377,43 @@ test "a setting changed between sessions is saved and starts nothing" {
         app.send(.Chosen(.DryRun))
         app.send(.Chosen(.Verbose))
         app.send(.Chosen(.AllowDisplaySleep))
-        assert CoreControl.saved_settings()
-            == Settings { interval_minutes: 3, dry_run: true, verbose: true, allow_display_sleep: false }
+        assert saved_config()?
+            == insomniac.Config { dry_run: true, verbose: true, allow_display_sleep: false, ..insomniac.Config {} }
         assert ShellControl.checked() == [.Interval3, .DryRun, .Verbose]
-        assert CoreControl.starts() == []
+        assert counts() == (0, 0)
+    }
+}
+
+test "changing a setting keeps the ones that aren't in the menu" {
+    provide { Fakes } {
+        insomniac.fakes.write_shared_file("config.json", "{\"interval\": 5, \"schedule_weekdays\": \"mon,tue\"}")?
+        let app = launched()
+        app.send(.Chosen(.Interval10))
+        assert saved_config()?
+            == insomniac.Config { interval_minutes: 10, schedule_weekdays: .Some("mon,tue"), ..insomniac.Config {} }
     }
 }
 
 test "a setting that can't be saved still takes effect" {
     provide { Fakes } {
         let app = launched()
-        CoreControl.fail_saving("disk full")
+        block_files()?
         app.send(.Chosen(.DryRun))
         assert ShellControl.checked() == [.Interval3, .AllowDisplaySleep, .DryRun]
-        assert LogControl.lines()[2] == "ERROR menu handler error: disk full"
+        assert LogControl.lines()[2] == "ERROR menu handler error: Io"
     }
 }
 
-// Engine events
+// Blinks
 
 test "a blink counts and plays, and a dry run only plays" {
     provide { Fakes } {
         let app = launched()
         app.send(.Chosen(.Active))
-        std.sys.Clock.Test.advance(std.time.Duration { ns: 60 * SECOND })
-        CoreControl.report(.Blinked)
-        app.send(.CoreReady)
-        assert CoreControl.metrics_file() == (1, 1)
+        assert counts() == (1, 1)
         assert ShellControl.menu(.Some(.Usage)) == [
             "[Session Blinks: 1]", "[All-time Blinks: 1]", "[Average per session: 1.00]",
         ]
-        assert ShellControl.menu(.None)[1] == "[Blinking in 3:00]"
         assert ShellControl.icon() == .Some(.BlinkClosing)
 
         let timers = ShellControl.take_timers()
@@ -325,9 +425,8 @@ test "a blink counts and plays, and a dry run only plays" {
         }
         assert icons == [.Some(.BlinkClosed), .Some(.BlinkOpening), .Some(.Active)]
 
-        CoreControl.report(.DryRun)
-        app.send(.CoreReady)
-        assert CoreControl.metrics_file() == (1, 1)
+        app.send(.Chosen(.DryRun))
+        assert counts() == (1, 1)
         assert ShellControl.menu(.Some(.Usage))[0] == "[Session Blinks: 1]"
         assert ShellControl.icon() == .Some(.BlinkClosing)
     }
@@ -337,12 +436,11 @@ test "a blink keeps counts another process added" {
     provide { Fakes } {
         let app = launched()
         app.send(.Chosen(.Active))
-        CoreControl.set_metrics_file(20, 4)
-        CoreControl.report(.Blinked)
-        app.send(.CoreReady)
-        assert CoreControl.metrics_file() == (21, 4)
+        insomniac.fakes.write_shared_file("metrics.json", "{\"total_blinks\":20,\"session_count\":4}")?
+        app.run_for(180)
+        assert counts() == (4, 21)
         assert ShellControl.menu(.Some(.Usage)) == [
-            "[Session Blinks: 1]", "[All-time Blinks: 21]", "[Average per session: 5.25]",
+            "[Session Blinks: 2]", "[All-time Blinks: 21]", "[Average per session: 5.25]",
         ]
     }
 }
@@ -350,76 +448,41 @@ test "a blink keeps counts another process added" {
 test "blinks count in the session even if the metrics file can't be written" {
     provide { Fakes } {
         let app = launched()
+        block_files()?
         app.send(.Chosen(.Active))
-        CoreControl.fail_metrics("disk full")
-        CoreControl.report(.Blinked)
-        app.send(.CoreReady)
         assert ShellControl.menu(.Some(.Usage))[0] == "[Session Blinks: 1]"
-        assert LogControl.lines()[2] == "ERROR failed to persist blink metrics: disk full"
+        let lines = LogControl.lines()
+        assert lines[2].starts_with("ERROR failed to persist session metrics: ")
+        assert lines[3].starts_with("ERROR failed to persist blink metrics: ")
     }
 }
 
-test "a blink the engine finishes while it is stopping still counts" {
+test "a blink that fails ends the session and stays in the menu" {
     provide { Fakes } {
         let app = launched()
         app.send(.Chosen(.Active))
-        CoreControl.report_on_stop(.Blinked)
-        app.send(.Chosen(.Active))
-        assert CoreControl.metrics_file() == (1, 1)
-        assert Core.next_event() is .None
-    }
-}
-
-test "an engine that stops by itself ends the session" {
-    provide { Fakes } {
-        let app = launched()
-        app.send(.Chosen(.Active))
-        CoreControl.end_engine()
-        CoreControl.report(.Stopped)
-        app.send(.CoreReady)
+        insomniac.fakes.DesktopControl.fail_with(.CursorMoveFailed)
+        app.run_for(180)
+        assert app.engine is .None
         assert PowerControl.released() == [10]
         assert !ShellControl.is_ticking()
-        assert ShellControl.menu(.None)[0..2] == ["[Session]", "Start"]
-    }
-}
+        assert insomniac.RunningSession.find() is .None
+        assert ShellControl.menu(.None)[0..4] == ["[Error: CursorMoveFailed]", "---", "[Session]", "Start"]
 
-test "an engine error ends the session and stays in the menu" {
-    provide { Fakes } {
-        let app = launched()
-        app.send(.Chosen(.Active))
-        CoreControl.end_engine()
-        CoreControl.report(.Error("simulated worker failure"))
-        CoreControl.report(.Stopped)
-        app.send(.CoreReady)
-        assert PowerControl.released() == [10]
-        assert !ShellControl.is_ticking()
-        assert ShellControl.menu(.None)[0..4] == ["[Error: simulated worker failure]", "---", "[Session]", "Start"]
-
+        // It's a dry run now, so nothing has to move.
+        app.send(.Chosen(.DryRun))
         app.send(.Chosen(.Active))
         assert ShellControl.menu(.None)[0..3] == ["[Running for 0:00:00]", "[Blinking in 3:00]", "---"]
     }
 }
 
-test "events from an earlier engine are ignored" {
+test "a session whose first blink fails ends right away" {
     provide { Fakes } {
+        insomniac.fakes.DesktopControl.fail_with(.CGEventCreateFailed)
         let app = launched()
         app.send(.Chosen(.Active))
-        app.send(.Chosen(.Interval5))
-        CoreControl.report_from(1, .Blinked)
-        CoreControl.report_from(1, .Error("late"))
-        CoreControl.report_from(1, .Stopped)
-        app.send(.CoreReady)
-        assert Core.engine_is_running()
-        assert CoreControl.metrics_file() == (0, 1)
-        assert ShellControl.icon() == .Some(.Active)
-    }
-}
-
-test "a panic in the core is logged" {
-    provide { Fakes } {
-        let app = launched()
-        CoreControl.report_from(0, .Panicked("panicked at src/engine.rs"))
-        app.send(.CoreReady)
-        assert LogControl.lines()[2] == "ERROR panicked at src/engine.rs"
+        assert app.engine is .None
+        assert ShellControl.menu(.None)[0] == "[Error: CGEventCreateFailed]"
+        assert ShellControl.icon() == .Some(.Inactive)
     }
 }

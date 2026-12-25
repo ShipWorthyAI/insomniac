@@ -70,7 +70,7 @@ static void power_changed(void *context, io_service_t service, natural_t message
             IOAllowPowerChange(g_power_root, (intptr_t)argument);
             break;
         case kIOMessageSystemWillSleep:
-            // Sleep waits up to 30 seconds for this, so it can't depend on stopping the engine.
+            // Sleep waits up to 30 seconds for this, so it can't depend on ending the session.
             IOAllowPowerChange(g_power_root, (intptr_t)argument);
             post(INSOMNIAC_EVENT_WILL_SLEEP);
             break;
@@ -254,8 +254,6 @@ void insomniac_shell_run(InsomniacShellCallback on_event, uint64_t app) {
         [application run];
     }
 }
-
-void insomniac_shell_core_ready(void) { post(INSOMNIAC_EVENT_CORE_READY); }
 
 void insomniac_shell_quit(void) {
     dispatch_async(dispatch_get_main_queue(), ^{

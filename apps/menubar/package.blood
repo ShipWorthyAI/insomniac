@@ -1,18 +1,17 @@
+/// Insomniac's macOS menu bar app, over the core.
 Package {
     name: "insomniac_menubar"
-    version: "0.1.1"
-    toolchain: "0.0.23"
+    src: "src"
     entry: "menubar.main"
+    deps: [Dep { name: "insomniac", allow_ffi: true }]
     ffi: Ffi {
-        symbols: ["insomniac_ffi_*", "insomniac_shell_*", "insomniac_menubar_on_event"]
-        // `mise run menubar-core` puts the Rust core there. The frameworks after AppKit are its.
-        common: Link { libs: ["insomniac_ffi"], lib_dirs: ["vendor/lib"] }
+        symbols: ["insomniac_shell_*", "insomniac_menubar_on_event"]
         // The app only runs on macOS. This lets its tests run elsewhere.
         linux: Link { c_sources: ["native/shell_stub.c"] }
         macos: Link {
             c_sources: ["native/shell.m"]
             c_flags: ["-fobjc-arc", "-Wall", "-Wextra"]
-            frameworks: ["AppKit", "IOKit", "CoreFoundation", "CoreGraphics"]
+            frameworks: ["AppKit", "IOKit"]
         }
     }
 }

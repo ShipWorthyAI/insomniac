@@ -6,7 +6,11 @@ test "the toggle offers the opposite of what is happening" {
 }
 
 test "usage labels" {
-    let metrics = Metrics { total_blinks: 9, session_count: 4, average_blinks_per_session: 2.25 }
+    let metrics = provide { insomniac.fakes.Mac } {
+        insomniac.fakes.move_in()
+        insomniac.fakes.write_shared_file("metrics.json", "{\"total_blinks\":9,\"session_count\":4}")?
+        insomniac.Metrics.load()
+    }
     assert UsageLabels.from_counts(3, metrics) == UsageLabels {
         session_blinks: "Session Blinks: 3"
         total_blinks: "All-time Blinks: 9"

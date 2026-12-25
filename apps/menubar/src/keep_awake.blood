@@ -33,11 +33,11 @@ pub service Power default Power.Live {
 /// The assertion this app holds, if any. The system drops it if the process dies.
 pub struct KeepAwake { priv assertion: Option<u32> = .None }
 
-/// Replaces whatever is held with what these settings call for: nothing for a dry run.
-pub fn KeepAwake.start(mut k: KeepAwake, settings: Settings) needs { Power, AppLog } fails { PowerError } {
+/// Replaces whatever is held with what the settings call for: nothing for a dry run.
+pub fn KeepAwake.start(mut k: KeepAwake, cfg: insomniac.Config) needs { Power, AppLog } fails { PowerError } {
     k.stop()
-    if settings.dry_run { return }
-    let kind = if settings.allow_display_sleep { SYSTEM_IDLE_ASSERTION } else { DISPLAY_IDLE_ASSERTION }
+    if cfg.dry_run { return }
+    let kind = if cfg.allow_display_sleep { SYSTEM_IDLE_ASSERTION } else { DISPLAY_IDLE_ASSERTION }
     try {
         k.assertion = .Some(Power.acquire(kind, ASSERTION_NAME)?)
     } catch {

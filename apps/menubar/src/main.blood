@@ -2,7 +2,9 @@
 namespace menubar
 
 /// Everything the app runs on. `main` and `on_shell_event` both provide it.
-pub bundle Production = { CoreSys, ShellSys, Core.Live, Shell.Live, Power.Live, LoginItem.LaunchAgent, AppLog.File }
+pub bundle Production = {
+    ShellSys, insomniac.Desktop.Live, Shell.Live, Power.Live, LoginItem.LaunchAgent, AppLog.File
+}
 
 /// What `on_shell_event` needs from one call to the next.
 priv struct Running {
@@ -24,7 +26,6 @@ pub fn main() {
                 false
             }
         }
-        CoreSys.init(.Some(ShellSys.core_ready_symbol()))
         let running = std.hot.box_new(Running { app: App.new(), owns_socket })
         // Never returns: AppKit exits the process, after `.Quitting` has been handled.
         ShellSys.run(ShellSys.on_event_symbol(), running)

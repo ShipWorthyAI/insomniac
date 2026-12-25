@@ -14,8 +14,6 @@ pub enum ShellEvent {
     Tick
     /// The delay given to `Shell.after` is over.
     Elapsed { token: u64 }
-    /// The core queued at least one event since the last one of these.
-    CoreReady
     /// The system is going to sleep. The shell has already allowed it.
     WillSleep
     /// The system and its devices are awake again.
@@ -69,8 +67,6 @@ extern service ShellSys {
     fn run(on_event: std.ffi.CFn<fn(u64, u32, u64) -> ()>, app: u64) = "insomniac_shell_run"
     @c_symbol("insomniac_menubar_on_event")
     fn on_event_symbol() -> std.ffi.CFn<fn(u64, u32, u64) -> ()>
-    @c_symbol("insomniac_shell_core_ready")
-    fn core_ready_symbol() -> std.ffi.CFn<fn() -> ()>
     fn show_tray(icon: u32, tooltip: [u8]) -> i32 = "insomniac_shell_show_tray"
     fn add_row(parent: u64, item: u64, kind: u32, title: [u8]) = "insomniac_shell_add_row"
     fn insert_row(index: u64, item: u64, kind: u32, title: [u8]) = "insomniac_shell_insert_row"
@@ -95,11 +91,10 @@ pub const EVENT_LAUNCHED: u32 = 1
 pub const EVENT_CHOSEN: u32 = 2
 pub const EVENT_TICK: u32 = 3
 pub const EVENT_ELAPSED: u32 = 4
-pub const EVENT_CORE_READY: u32 = 5
-pub const EVENT_WILL_SLEEP: u32 = 6
-pub const EVENT_DID_WAKE: u32 = 7
-pub const EVENT_SECOND_LAUNCH: u32 = 8
-pub const EVENT_QUITTING: u32 = 9
+pub const EVENT_WILL_SLEEP: u32 = 5
+pub const EVENT_DID_WAKE: u32 = 6
+pub const EVENT_SECOND_LAUNCH: u32 = 7
+pub const EVENT_QUITTING: u32 = 8
 
 pub fn RowKind.code(kind: RowKind) -> u32 {
     match kind { .Label => 1, .Action => 2, .Submenu => 3, .Separator => 4, .Quit => 5 }
@@ -119,7 +114,6 @@ pub fn ShellEvent.from_code(kind: u32, value: u64) -> Option<ShellEvent> {
         },
         EVENT_TICK => .Some(.Tick),
         EVENT_ELAPSED => .Some(.Elapsed(value)),
-        EVENT_CORE_READY => .Some(.CoreReady),
         EVENT_WILL_SLEEP => .Some(.WillSleep),
         EVENT_DID_WAKE => .Some(.DidWake),
         EVENT_SECOND_LAUNCH => .Some(.SecondLaunch),

@@ -1,0 +1,95 @@
+/// A Mac for tests: a home folder and a cursor in memory, a clock that only tests move, and the same
+/// "random" bytes every time.
+namespace insomniac.fakes
+
+pub bundle Mac = {
+    FakeDesktop, FakeProcess, std.sys.MemFs, std.sys.Env.Test, std.sys.Clock.Test, std.sys.Random.Fixed
+}
+
+/// What `std.sys.Random.Fixed` makes of a blink's offset.
+pub const DX: i32 = 1
+pub const DY: i32 = -2
+
+pub const HOME: str = "/Users/me"
+const FOLDER: str = "/Users/me/Library/Application Support/insomniac"
+
+/// Gives the user a home folder.
+pub fn move_in() needs { std.sys.Env.TestControl } { std.sys.Env.TestControl.set("HOME", HOME) }
+
+/// One of the files that the app and the command share, or "" if it isn't there.
+pub fn shared_file(name: str) -> str needs { std.sys.Fs } { std.sys.Fs.read_text(std.path.join(FOLDER, name)) ?? "" }
+
+pub fn write_shared_file(name: str, text: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.make_dir_all(FOLDER)?
+    std.sys.write_text(std.path.join(FOLDER, name), text)?
+}
+
+/// Puts a folder where one of the shared files would be, so that it can't be read or written.
+pub fn block_shared_file(name: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.make_dir_all(std.path.join(FOLDER, name))?
+}
+
+pub fn point(x: f64, y: f64) -> insomniac.Point { insomniac.Point { x, y } }
+
+struct FakeDesktopState {
+    cursor: insomniac.Point
+    bounds: insomniac.Bounds
+    idle_seconds: f64 = 3600.0
+    moves: Vec<insomniac.Point> = []
+    error: Option<insomniac.CursorError> = .None
+}
+
+pub shareable service DesktopControl {
+    /// Puts the cursor at `cursor`, on a display with these bounds.
+    fn place(cursor: insomniac.Point, bounds: insomniac.Bounds);
+    fn set_idle_seconds(seconds: f64);
+    /// Everywhere the cursor was moved to since the last call.
+    fn take_moves() -> Vec<insomniac.Point>;
+    /// Makes reading the cursor, or moving it, fail from now on.
+    fn fail_with(error: insomniac.CursorError);
+}
+
+/// Starts with the cursor in the middle of a display of 100 by 100 points, and an idle user.
+pub layer FakeDesktop: insomniac.Desktop, DesktopControl {
+    let state: Shared<Mutex<FakeDesktopState>> = Shared.new_mutex(FakeDesktopState {
+        cursor: point(50.0, 50.0), bounds: insomniac.Bounds { min: point(0.0, 0.0), max: point(99.0, 99.0) },
+    })
+    fn cursor() -> insomniac.Point fails { insomniac.CursorError } {
+        let (at, error) = Shared.with_mutex(state) { mut s => (s.cursor, s.error) }
+        if error is .Some(e) { if e == .CGEventCreateFailed { fail e } }
+        at
+    }
+    fn move_cursor(to: insomniac.Point) fails { insomniac.CursorError } {
+        let error = Shared.with_mutex(state) { mut s => s.error }
+        if error is .Some(e) { fail e }
+        Shared.with_mutex(state) { mut s =>
+            s.cursor = to
+            s.moves.push(to)
+        }
+    }
+    fn bounds_at(_p: insomniac.Point) -> insomniac.Bounds { Shared.with_mutex(state) { mut s => s.bounds } }
+    fn idle_seconds() -> f64 { Shared.with_mutex(state) { mut s => s.idle_seconds } }
+    fn place(cursor: insomniac.Point, bounds: insomniac.Bounds) {
+        Shared.with_mutex(state) { mut s =>
+            s.cursor = cursor
+            s.bounds = bounds
+        }
+    }
+    fn set_idle_seconds(seconds: f64) { Shared.with_mutex(state) { mut s => s.idle_seconds = seconds } }
+    fn take_moves() -> Vec<insomniac.Point> { Shared.with_mutex(state) { mut s => std.mem.replace(mut s.moves, []) } }
+    fn fail_with(error: insomniac.CursorError) { Shared.with_mutex(state) { mut s => s.error = .Some(error) } }
+}
+
+/// The id of the process under test. It's the only one there is.
+pub const PID: u32 = 4242
+
+pub layer FakeProcess: std.sys.Process {
+    fn run_status(_cmd: std.sys.Command) -> std.sys.Output fails { std.sys.IoError } { fail std.sys.io(.NotFound, "") }
+    fn self_path() -> str { "/usr/local/bin/insomniac" }
+    fn pid() -> u32 { PID }
+    fn kill(pid: u64, _sig: i32) fails { std.os.Errno } {
+        if pid != PID.to_u64() { fail std.os.Errno { code: std.os.ESRCH } }
+    }
+    fn ignore_sigpipe() {}
+    fn exit(_code: u8) {}
+}

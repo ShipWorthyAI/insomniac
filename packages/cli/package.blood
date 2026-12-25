@@ -1,0 +1,7 @@
+/// The `insomniac` command, over the core.
+Package {
+    name: "insomniac.cli"
+    src: "src"
+    entry: "insomniac.cli.main"
+    deps: [Dep { name: "insomniac", allow_ffi: true }]
+}

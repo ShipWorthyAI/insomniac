@@ -1,33 +1,51 @@
 /// What the app does about each event: the session's life cycle and the menu's state.
 namespace menubar
 
+/// Everything that the app touches.
+pub bundle Outside = {
+    Shell, Power, LoginItem, AppLog, insomniac.Desktop, std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Clock,
+    std.sys.Random,
+}
+
+/// A tick this close to the engine's next turn, or after it, is the one to take the turn on. Ticks are
+/// a second apart, and never exactly.
+priv const TICK_TOLERANCE_NS: u64 = 500_000_000
+
 /// The app's whole state. Only the main thread touches it.
 pub struct App {
-    settings: Settings
-    metrics: Metrics
+    config: insomniac.Config
+    metrics: insomniac.Metrics
     status: StatusDisplay = StatusDisplay {}
     keep_awake: KeepAwake = KeepAwake {}
     priv blink: BlinkAnimation = BlinkAnimation {}
-    /// The engine started last. Events from any other engine are too late to matter.
-    priv engine_generation: u64 = 0
+    /// What decides when to blink. There is one only during a session.
+    priv engine: Option<insomniac.Engine> = .None
+    /// When the engine's next turn is, as a `std.sys.Clock.now` reading.
+    priv next_turn_at: u64 = 0
     /// The status rows now in the menu.
     priv status_rows: RowVisibility = .Hidden
     /// Whether the menu shows a check mark on "Start at login", which is what choosing it undoes.
     priv start_at_login_checked: bool = false
 }
 
-pub fn App.new() -> App needs { Core, AppLog } {
-    let loaded = Core.load_settings()
-    if loaded.problem is .Some(problem) { AppLog.warn(problem) }
-    let settings = loaded.settings
-    AppLog.info("Loaded config (interval: ${settings.interval_minutes} min, dry_run: ${settings.dry_run}, verbose: ${settings.verbose})")
-    App { settings, metrics: Core.load_metrics() }
+pub fn App.new() -> App needs { Outside } {
+    let config = try { load_config()? } catch {
+        e => {
+            AppLog.warn(e.message)
+            insomniac.Config {}
+        }
+    }
+    AppLog.info("Loaded config (interval: ${config.interval_minutes} min, dry_run: ${config.dry_run}, verbose: ${config.verbose})")
+    App { config, metrics: insomniac.Metrics.load() }
+}
+
+priv fn load_config() -> insomniac.Config needs { std.sys.Fs, std.sys.Env } fails { AppError } {
+    let path = insomniac.config_path() catch { e => fail AppError { message: "Failed to resolve config path: $e" } }
+    insomniac.Config.load(path) catch { e => fail AppError { message: "Failed to load config from $path: $e" } }
 }
 
 /// Handles one event from the shell. `args` are the command-line arguments.
-pub fn App.handle(mut app: App, event: ShellEvent, args: [str])
-    needs { Core, Shell, Power, LoginItem, AppLog, std.sys.Clock }
-{
+pub fn App.handle(mut app: App, event: ShellEvent, args: [str]) needs { Outside } {
     match event {
         .Launched => {
             try { app.launch(args)? } catch {
@@ -41,11 +59,8 @@ pub fn App.handle(mut app: App, event: ShellEvent, args: [str])
         .Chosen(item) => {
             try { app.choose(item)? } catch { e => AppLog.error("menu handler error: ${e.message}") }
         }
-        .Tick => ()
+        .Tick => app.take_turn_if_due()
         .Elapsed(token) => { let _ = app.blink.elapsed(token) }
-        .CoreReady => {
-            while Core.next_event() is .Some(tagged) { app.handle_engine_event(tagged) }
-        }
         .WillSleep => {
             AppLog.info("System will sleep; stopping Insomniac session")
             app.stop_session()
@@ -66,9 +81,7 @@ pub fn App.handle(mut app: App, event: ShellEvent, args: [str])
     app.apply_ui_state()
 }
 
-priv fn App.launch(mut app: App, args: [str])
-    needs { Core, Shell, Power, LoginItem, AppLog, std.sys.Clock } fails { AppError }
-{
+priv fn App.launch(mut app: App, args: [str]) needs { Outside } fails { AppError } {
     Shell.show_tray(.Inactive, "Insomniac")?
     build_menu()
     app.apply_ui_state()
@@ -81,20 +94,15 @@ priv fn App.launch(mut app: App, args: [str])
     AppLog.info("Registered for system sleep/wake power notifications")
 }
 
-priv fn App.wake(mut app: App) needs { Core, Shell, Power, LoginItem, AppLog, std.sys.Clock } fails { AppError } {
+priv fn App.wake(mut app: App) needs { Outside } fails { AppError } {
     if LoginItem.is_enabled() { app.start_session()? }
 }
 
-priv fn App.choose(mut app: App, item: MenuItem)
-    needs { Core, Shell, Power, LoginItem, AppLog, std.sys.Clock } fails { AppError }
-{
-    let settings = app.settings
+priv fn App.choose(mut app: App, item: MenuItem) needs { Outside } fails { AppError } {
     match item {
-        .Active => if Core.engine_is_running() { app.stop_session() } else { app.start_session()? }
-        .DryRun => app.change_settings(Settings { dry_run: !settings.dry_run, ..settings })?
-        .Verbose => app.change_settings(Settings { verbose: !settings.verbose, ..settings })?
-        .AllowDisplaySleep => {
-            app.change_settings(Settings { allow_display_sleep: !settings.allow_display_sleep, ..settings })?
+        .Active => {
+            if app.engine is .Some(_) { app.stop_session() } else { app.start_session()? }
+            return
         }
         .StartAtLogin => {
             if app.start_at_login_checked {
@@ -103,129 +111,110 @@ priv fn App.choose(mut app: App, item: MenuItem)
                 LoginItem.enable()?
                 app.start_session()?
             }
+            return
         }
+        .DryRun => app.config.dry_run = !app.config.dry_run
+        .Verbose => app.config.verbose = !app.config.verbose
+        .AllowDisplaySleep => app.config.allow_display_sleep = !app.config.allow_display_sleep
         _ => {
             for (interval, minutes) in INTERVALS {
                 if interval == item {
                     AppLog.info("Changing interval to $minutes min")
-                    app.change_settings(Settings { interval_minutes: minutes, ..settings })?
+                    app.config.interval_minutes = minutes
                 }
             }
         }
     }
+    app.apply_settings()?
 }
 
-/// Saves `settings` and, during a session, restarts the engine with them. The session goes on: it
+/// Saves the settings and, during a session, restarts the engine with them. The session goes on: it
 /// keeps its start time and its blink count.
-priv fn App.change_settings(mut app: App, settings: Settings)
-    needs { Core, Shell, Power, AppLog, std.sys.Clock } fails { AppError }
-{
-    app.settings = settings
-    Core.save_settings(settings)?
-    if Core.engine_is_running() {
+priv fn App.apply_settings(mut app: App) needs { Outside } fails { AppError } {
+    let path = insomniac.config_path() catch { e => fail AppError { message: "$e" } }
+    app.config.save(path) catch { e => fail AppError { message: "$e" } }
+    if app.engine is .Some(_) {
         let started_at = app.status.session_started_at()
         app.stop_session()
         app.start_engine(started_at)?
     }
 }
 
-priv fn App.start_session(mut app: App) needs { Core, Shell, Power, AppLog, std.sys.Clock } fails { AppError } {
-    app.start_engine(.None)?
-}
+priv fn App.start_session(mut app: App) needs { Outside } fails { AppError } { app.start_engine(.None)? }
 
-/// Starts the engine, for a new session unless `started_at` says when the running one began.
-priv fn App.start_engine(mut app: App, started_at: Option<u64>)
-    needs { Core, Shell, Power, AppLog, std.sys.Clock } fails { AppError }
-{
-    if Core.engine_is_running() { return }
-    let interval_ns = Core.engine_interval_ns()?
-    try { app.keep_awake.start(app.settings)? } catch { e => fail AppError { message: "$e" } }
-    app.engine_generation += 1
-    try { Core.start_engine(app.engine_generation)? } catch {
-        e => {
-            app.keep_awake.stop()
-            fail e
-        }
-    }
+/// Starts the engine, for a new session unless `started_at` says when the running one began. It blinks
+/// right away if it can.
+priv fn App.start_engine(mut app: App, started_at: Option<u64>) needs { Outside } fails { AppError } {
+    if app.engine is .Some(_) { return }
+    let engine = insomniac.Engine.from_config(app.config) catch { e => fail AppError { message: "$e" } }
+    app.keep_awake.start(app.config) catch { e => fail AppError { message: "$e" } }
+    app.engine = .Some(engine)
     if started_at is .None {
-        try { app.metrics = Core.record_session()? } catch {
-            e => AppLog.error("failed to persist session metrics: ${e.message}")
+        try { app.metrics = insomniac.Metrics.record_session()? } catch {
+            e => AppLog.error("failed to persist session metrics: $e")
         }
     }
-    app.status.set_running(interval_ns, started_at, std.sys.Clock.now())
-    write_status()
+    app.status.set_running(engine.interval_ns, started_at, std.sys.Clock.now())
+    announce(app.config, engine)
     Shell.set_ticking(true)
+    app.take_turn(engine)
 }
 
-/// Ends the session: releases the power assertion, stops the engine and waits for it.
-priv fn App.stop_session(mut app: App) needs { Core, Shell, Power, AppLog } {
+/// Ends the session, if there is one, and releases the power assertion.
+priv fn App.stop_session(mut app: App) needs { Outside } {
     app.keep_awake.stop()
     Shell.set_ticking(false)
-    Core.stop_engine()
-    // Blinks the engine finished before it stopped still count.
-    while Core.next_event() is .Some(tagged) {
-        match tagged.event {
-            .Blinked => app.record_blink(),
-            .Panicked(message) => AppLog.error(message),
-            _ => (),
-        }
-    }
+    app.engine = .None
     app.status.set_stopped()
     app.blink.cancel()
-    let _ = try Core.clear_status()
+    let _ = try insomniac.RunningSession.withdraw()
 }
 
-priv fn App.handle_engine_event(mut app: App, tagged: TaggedEvent)
-    needs { Core, Shell, Power, AppLog, std.sys.Clock }
-{
-    if tagged.event is .Panicked(message) {
-        AppLog.error(message)
-        return
-    }
-    if tagged.generation != app.engine_generation { return }
-    match tagged.event {
-        .Blinked => {
-            app.record_blink()
-            app.finish_cycle()
-        }
-        .DryRun => app.finish_cycle()
-        .Error(message) => {
+priv fn App.take_turn_if_due(mut app: App) needs { Outside } {
+    let .Some(engine) = app.engine else { return }
+    if std.u64.saturating_add(std.sys.Clock.now(), TICK_TOLERANCE_NS) >= app.next_turn_at { app.take_turn(engine) }
+}
+
+/// Lets the engine blink, if this is the time for it. A failure ends the session.
+priv fn App.take_turn(mut app: App, engine: insomniac.Engine) needs { Outside } {
+    let turn = engine.turn() catch {
+        e => {
             app.stop_session()
-            app.status.set_error(message)
+            app.status.set_error("$e")
+            return
         }
-        .Stopped => app.stop_session()
-        .Panicked(_) => ()
     }
-}
-
-priv fn App.record_blink(mut app: App) needs { Core, AppLog } {
-    app.status.record_blink()
-    try { app.metrics = Core.record_blink()? } catch {
-        e => AppLog.error("failed to persist blink metrics: ${e.message}")
-    }
-}
-
-priv fn App.finish_cycle(mut app: App) needs { Core, Shell, std.sys.Clock } {
-    app.status.reset_countdown(std.sys.Clock.now())
-    write_status()
+    let now = std.sys.Clock.now()
+    app.next_turn_at = std.u64.saturating_add(now, turn.wait_ns)
+    let .Some(blink) = turn.blink else { return }
+    if blink.moved { app.record_blink() }
+    app.status.reset_countdown(now)
+    announce(app.config, engine)
     app.blink.play()
 }
 
-/// The status file only informs `insomniac status`, so the session goes on without it.
-priv fn write_status() needs { Core } {
-    let _ = try Core.write_status()
+priv fn App.record_blink(mut app: App) needs { Outside } {
+    app.status.record_blink()
+    try { app.metrics = insomniac.Metrics.record_blink()? } catch {
+        e => AppLog.error("failed to persist blink metrics: $e")
+    }
+}
+
+/// Tells `insomniac --status` that the next blink is one interval away. The session goes on if that
+/// doesn't work.
+priv fn announce(cfg: insomniac.Config, engine: insomniac.Engine) needs { Outside } {
+    let _ = try insomniac.RunningSession.announce(cfg, engine.interval_ns)
 }
 
 /// Makes the menu bar show the app's state.
-priv fn App.apply_ui_state(mut app: App) needs { Core, Shell, LoginItem, std.sys.Clock } {
-    let active = Core.engine_is_running()
-    let settings = app.settings
-    Shell.set_checked(.DryRun, settings.dry_run)
-    Shell.set_checked(.Verbose, settings.verbose)
-    Shell.set_checked(.AllowDisplaySleep, settings.allow_display_sleep)
+priv fn App.apply_ui_state(mut app: App) needs { Outside } {
+    let active = app.engine is .Some(_)
+    Shell.set_checked(.DryRun, app.config.dry_run)
+    Shell.set_checked(.Verbose, app.config.verbose)
+    Shell.set_checked(.AllowDisplaySleep, app.config.allow_display_sleep)
     app.start_at_login_checked = LoginItem.is_enabled()
     Shell.set_checked(.StartAtLogin, app.start_at_login_checked)
-    for (item, minutes) in INTERVALS { Shell.set_checked(item, minutes == settings.interval_minutes) }
+    for (item, minutes) in INTERVALS { Shell.set_checked(item, minutes == app.config.interval_minutes) }
     Shell.set_title(.Active, session_toggle_label(active))
     let usage = UsageLabels.from_counts(app.status.session_blinks, app.metrics)
     Shell.set_title(.SessionBlinks, usage.session_blinks)

@@ -1,0 +1,47 @@
+namespace insomniac
+
+test "a running session can be found until it's withdrawn" {
+    provide { insomniac.fakes.Mac } {
+        insomniac.fakes.move_in()
+        assert RunningSession.find() == .None
+        std.sys.Clock.Test.advance(std.time.seconds(1000))
+        let cfg = Config { interval_minutes: 5, verbose: true, ..Config {} }
+        RunningSession.announce(cfg, 300 * SECOND_NS)?
+        assert RunningSession.find() == .Some(RunningSession {
+            pid: insomniac.fakes.PID, interval_minutes: 5, dry_run: false, verbose: true, next_blink_at_ms: 1_300_000,
+        })
+        assert insomniac.fakes.shared_file("status.json") == """
+        {
+          "pid": 4242,
+          "interval_minutes": 5,
+          "dry_run": false,
+          "verbose": true,
+          "next_blink_at_ms": 1300000
+        }
+        """
+        RunningSession.withdraw()?
+        assert insomniac.fakes.shared_file("status.json") == ""
+        assert RunningSession.find() == .None
+        RunningSession.withdraw()?
+    }
+}
+
+test "a session whose process is gone isn't running" {
+    provide { insomniac.fakes.Mac } {
+        insomniac.fakes.move_in()
+        for pid in [0u32, 1] {
+            insomniac.fakes.write_shared_file("status.json", "{\"pid\":$pid,\"interval_minutes\":3,\"dry_run\":false,\"verbose\":false,\"next_blink_at_ms\":0}")?
+            assert RunningSession.find() == .None
+        }
+        insomniac.fakes.write_shared_file("status.json", "{\"pid\":4242}")?
+        assert RunningSession.find() == .None
+    }
+}
+
+test "without a home folder a session can't be announced" {
+    provide { insomniac.fakes.Mac } {
+        assert (try { RunningSession.announce(Config {}, 0)?; "" } catch { e => "$e" }) == "HOME is not set"
+        assert (try { RunningSession.withdraw()?; "" } catch { e => "$e" }) == "HOME is not set"
+        assert RunningSession.find() == .None
+    }
+}

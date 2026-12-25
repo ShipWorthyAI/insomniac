@@ -1,0 +1,57 @@
+/// The counts in `metrics.json`, which the app and the command both add to.
+namespace insomniac
+
+priv const METRICS_VERSION: u32 = 1
+/// A longer file isn't one of ours.
+priv const MAX_METRICS_BYTES: u64 = 64 * 1024
+
+/// `metrics.json`. Later versions may add fields, and this one leaves them out when it saves.
+@derive(Copy, Eq, Show, std.Json)
+pub struct Metrics {
+    priv schema_version: u32 = 0
+    pub total_blinks: u64 = 0
+    pub session_count: u64 = 0
+}
+
+pub fn Metrics.average_blinks_per_session(m: Metrics) -> f64 {
+    if m.session_count == 0 { 0.0 } else { m.total_blinks.to_f64() / m.session_count.to_f64() }
+}
+
+/// The counts so far. They start again at 0 if the file is missing or damaged.
+pub fn Metrics.load() -> Metrics needs { std.sys.Fs, std.sys.Env } {
+    let metrics = try { read_metrics(support_file("metrics.json")?)? } catch {
+        FileError { .. } | std.sys.IoError { .. } | std.Malformed { .. } | std.json.Bad { .. } => Metrics {},
+    }
+    if metrics.schema_version == 0 { metrics.schema_version = METRICS_VERSION }
+    metrics
+}
+
+/// Counts one more session and returns the counts the file now has.
+pub fn Metrics.record_session() -> Metrics needs { std.sys.Fs, std.sys.Env } fails { FileError } {
+    let metrics = Metrics.load()
+    metrics.session_count = std.u64.saturating_add(metrics.session_count, 1)
+    metrics.save()?
+    metrics
+}
+
+/// Counts one more blink and returns the counts the file now has.
+pub fn Metrics.record_blink() -> Metrics needs { std.sys.Fs, std.sys.Env } fails { FileError } {
+    let metrics = Metrics.load()
+    metrics.total_blinks = std.u64.saturating_add(metrics.total_blinks, 1)
+    metrics.save()?
+    metrics
+}
+
+priv fn read_metrics(path: str) -> Metrics needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, std.json.Bad } {
+    if std.sys.Fs.stat(path)?.len > MAX_METRICS_BYTES { return Metrics {} }
+    std.json.decode<Metrics>(std.sys.Fs.read_text(path)?)?
+}
+
+/// Replaces the file in one step, so that no other process sees half of it.
+priv fn Metrics.save(m: Metrics) needs { std.sys.Fs, std.sys.Env } fails { FileError } {
+    let path = support_file("metrics.json")?
+    try {
+        make_parent(path)?
+        std.sys.Fs.write_durable(path, "${std.json.encode_pretty(m)}\n", .Stable)?
+    } catch { e => fail file_error(e) }
+}

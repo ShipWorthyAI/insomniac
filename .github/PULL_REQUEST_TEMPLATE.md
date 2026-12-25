@@ -8,7 +8,8 @@
 
 ## Checklist
 
-- [ ] `mise run check` passes (`version-check`, `hk` lint/format/clippy, `build`, `test`, `menubar-test`)
+- [ ] `mise run check` passes (`version-check`, `hk` lint/format, `build`, `test`)
 - [ ] `docs/CLI_CONTRACT.md` updated if CLI behavior changed (or N/A)
-- [ ] Relevant documentation (`README.md`, `apps/menubar/README.md`, `crates/insomniac/README.md`, etc.) updated if user-facing behavior changed (or N/A)
-- [ ] Menubar app built and launched (`mise run menubar-build`, `mise run menubar-verify`) if menubar code changed (or N/A)
+- [ ] Relevant documentation (`README.md`, `apps/menubar/README.md`, `packages/cli/README.md`, etc.) updated if user-facing behavior changed (or N/A)
+- [ ] CLI run on a Mac (`mise run build`, `mise run cli-verify`) if CLI or core code changed (or N/A)
+- [ ] Menubar app built and launched (`mise run menubar-build`, `mise run menubar-verify`) if menubar or core code changed (or N/A)

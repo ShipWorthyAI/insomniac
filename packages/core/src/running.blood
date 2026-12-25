@@ -1,0 +1,51 @@
+/// `status.json`, where a running session leaves what `insomniac --status` shows.
+namespace insomniac
+
+@derive(Copy, Eq, Show, std.Json)
+pub struct RunningSession {
+    pub pid: u32
+    pub interval_minutes: u32
+    pub dry_run: bool
+    pub verbose: bool
+    /// Milliseconds since 1970.
+    pub next_blink_at_ms: u64
+}
+
+/// Says that this process runs a session with these settings and blinks again in `wait_ns`.
+pub fn RunningSession.announce(cfg: Config, wait_ns: u64)
+    needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Clock } fails { FileError }
+{
+    let session = RunningSession {
+        pid: std.sys.Process.pid()
+        interval_minutes: cfg.interval_minutes
+        dry_run: cfg.dry_run
+        verbose: cfg.verbose
+        next_blink_at_ms: std.u64.saturating_add(unix_ms(), wait_ns / 1_000_000)
+    }
+    let path = support_file("status.json")?
+    try {
+        make_parent(path)?
+        std.sys.Fs.write_atomic(path, std.json.encode_pretty(session))?
+    } catch { e => fail file_error(e) }
+}
+
+/// Says that this process no longer runs a session.
+pub fn RunningSession.withdraw() needs { std.sys.Fs, std.sys.Env } fails { FileError } {
+    let path = support_file("status.json")?
+    try { if std.sys.Fs.exists(path)? { std.sys.Fs.remove(path)? } } catch { e => fail file_error(e) }
+}
+
+/// The session that is running now, in any process.
+pub fn RunningSession.find() -> Option<RunningSession> needs { std.sys.Fs, std.sys.Env, std.sys.Process } {
+    let session = try {
+        std.json.decode<RunningSession>(std.sys.Fs.read_text(support_file("status.json")?)?)?
+    } catch {
+        FileError { .. } | std.sys.IoError { .. } | std.Malformed { .. } | std.json.Bad { .. } => return .None,
+    }
+    // Signal 0 only asks whether the process exists. The one that wrote the file may have crashed.
+    let alive = try { std.sys.Process.kill(session.pid.to_u64(), 0)?; true } catch { std.os.Errno { .. } => false }
+    if alive { .Some(session) } else { .None }
+}
+
+/// The time now, in milliseconds since 1970.
+pub fn unix_ms() -> u64 needs { std.sys.Clock } { std.num.max(std.sys.Clock.wall().ns, 0).to_u64() / 1_000_000 }

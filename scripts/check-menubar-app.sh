@@ -88,6 +88,7 @@ HOME="$home" "$program" --started-at-login >"$home/output" 2>&1 &
 pid=$!
 wait_for "Registered for system sleep/wake power notifications" "$log"
 wait_for '"session_count": 1' "$metrics"
+wait_for '"total_blinks": 1' "$metrics"
 wait_for "<string>$program</string><string>--started-at-login</string>" "$agent"
 plutil -lint "$agent"
 wait_for_assertion
@@ -97,4 +98,4 @@ second_pid=$!
 wait_for "Insomniac is already running; ignoring second launch" "$log"
 wait "$second_pid"
 kill -0 "$pid"
-echo "The app launched, started a session, kept the Mac awake and refused a second copy."
+echo "The app launched, started a session, blinked, kept the Mac awake and refused a second copy."

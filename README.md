@@ -27,7 +27,7 @@ Insomniac is a lightweight macOS utility that keeps your Mac awake by gently bli
 
 ## Install
 
-Requires **Apple Silicon (`arm64`)** with **macOS 27.0+** for the menubar app or **macOS 11.0+** for the CLI.
+Requires **Apple Silicon (`arm64`)** with **macOS 27.0+**.
 
 ### 1. mise (Recommended — no Homebrew required)
 
