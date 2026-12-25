@@ -16,9 +16,15 @@ priv fn failure_of(move claim: InstanceClaim) -> str needs { std.sys.Fs } {
     } catch { e => e.message }
 }
 
+/// A folder with a short path. A socket's path holds 103 bytes at most on macOS, and the default
+/// temporary folder there uses up most of that.
+priv fn short_dir() -> std.r#test.TempDir needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.r#test.TempDir.new_in("/tmp", "si")?
+}
+
 test "the first copy listens and a second one finds it" {
     provide { std.sys.Host } {
-        let dir = std.r#test.TempDir.new()?
+        let dir = short_dir()?
         defer std.r#test.TempDir.close_quiet(move dir)
         let socket = dir.join("si.sock")?
 
@@ -35,7 +41,7 @@ test "the first copy listens and a second one finds it" {
 
 test "a socket left by a copy that died is replaced" {
     provide { std.sys.Host } {
-        let dir = std.r#test.TempDir.new()?
+        let dir = short_dir()?
         defer std.r#test.TempDir.close_quiet(move dir)
         let socket = dir.join("si.sock")?
 
@@ -52,7 +58,7 @@ test "a socket left by a copy that died is replaced" {
 
 test "a socket that can't be made doesn't stop the app" {
     provide { std.sys.Host } {
-        let dir = std.r#test.TempDir.new()?
+        let dir = short_dir()?
         defer std.r#test.TempDir.close_quiet(move dir)
         assert failure_of(claim_instance(dir.join("missing/si.sock")?)).contains("missing/si.sock")
     }
