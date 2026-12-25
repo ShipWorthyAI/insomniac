@@ -18,6 +18,13 @@ if [[ "$architectures" != "arm64" ]]; then
 	exit 1
 fi
 
+minimum="$(plutil -extract LSMinimumSystemVersion raw "$app/Contents/Info.plist")"
+if ! vtool -show-build "$program" | grep -qw "minos $minimum"; then
+	echo "Expected an executable for macOS $minimum, as Info.plist says:" >&2
+	vtool -show-build "$program" >&2
+	exit 1
+fi
+
 version="$("$repo_root/scripts/version.sh" current)"
 dmg="$repo_root/target/release/bundle/dmg/Insomniac_${version}_aarch64.dmg"
 # `mise run menubar-app` doesn't make one.

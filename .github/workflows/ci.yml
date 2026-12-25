@@ -15,7 +15,7 @@ permissions:
 
 jobs:
   verify:
-    runs-on: macos-latest
+    runs-on: xcode-27 # macOS 27
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
@@ -34,7 +34,7 @@ jobs:
   # Separate from the gate, so that a lint or unit test failure doesn't hide whether the app works.
   macos-app:
     name: Build and test macOS app
-    runs-on: macos-latest
+    runs-on: xcode-27 # macOS 27
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6

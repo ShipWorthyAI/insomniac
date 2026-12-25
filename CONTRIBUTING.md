@@ -81,7 +81,7 @@ INSOMNIAC_LIVE_CURSOR=1 mise exec -- cargo test -p insomniac-core cursor_move_us
 ```bash
 mise run menubar-check           # typecheck and lint
 mise run menubar-test            # tests, which need no menu bar
-mise run menubar-dev             # build the app and run it from the terminal (macOS 15.0+)
+mise run menubar-dev             # build the app and run it from the terminal (macOS 27.0+)
 ```
 
 To build a local (unsigned) release bundle or release binary:

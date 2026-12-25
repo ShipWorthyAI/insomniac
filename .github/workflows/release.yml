@@ -103,7 +103,7 @@ jobs:
   build-macos:
     needs: check-version
     if: needs.check-version.outputs.should_release == 'true'
-    runs-on: macos-latest
+    runs-on: xcode-27 # macOS 27
     timeout-minutes: 30
     environment: release
     permissions:
@@ -283,7 +283,7 @@ jobs:
           [[artifact]]
           path = "dist/Insomniac-${VERSION}-darwin-arm64.dmg"
           bin = []
-          requires = { os_min = "15.0" }
+          requires = { os_min = "27.0" }
           EOF
 
       - name: Sign packslip manifest

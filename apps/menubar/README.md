@@ -37,7 +37,7 @@ The app has three parts:
 
 ## Prerequisites
 
-macOS 15.0 or later on Apple Silicon, and the Xcode Command Line Tools. From the repository root:
+macOS 27.0 or later on Apple Silicon, and the Xcode Command Line Tools. From the repository root:
 
 ```bash
 mise trust
@@ -73,7 +73,7 @@ Local builds are signed ad hoc, so other Macs refuse them. [`scripts/bundle-menu
 
 ## Runtime behavior
 
-- **Bundle ID & logs:** Bundled as `ai.shipworthy.insomniac` (macOS 15.0+ Apple Silicon). Application logs are written to `~/Library/Logs/ai.shipworthy.insomniac/Insomniac.log`.
+- **Bundle ID & logs:** Bundled as `ai.shipworthy.insomniac` (macOS 27.0+ Apple Silicon). Application logs are written to `~/Library/Logs/ai.shipworthy.insomniac/Insomniac.log`.
 - **Accessory app:** No Dock icon; lives in the menu bar only (`NSApplicationActivationPolicyAccessory`).
 - **Single instance:** A second copy tells the first one, through `/tmp/ai_shipworthy_insomniac_si.sock`, and exits.
 - **Tray menu:** Status rows (`Running for ...`, `Blinking in ...`) while active, a Session section, a Settings section, and Quit. The inactive tray hides the Status rows.

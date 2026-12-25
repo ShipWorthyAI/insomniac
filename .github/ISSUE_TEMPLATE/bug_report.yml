@@ -37,7 +37,7 @@ body:
     attributes:
       label: macOS version
       description: Found under Apple menu → About This Mac (or `sw_vers -productVersion`).
-      placeholder: "e.g., macOS 15.3"
+      placeholder: "e.g., macOS 27.3"
     validations:
       required: true
 

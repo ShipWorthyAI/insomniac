@@ -96,6 +96,8 @@ run = "./scripts/bundle-menubar.sh"
 description = "Compile the release menubar binary without bundling"
 depends = ["menubar-core"]
 dir = "apps/menubar"
+# Only here, because Rust reads it too, and the CLI runs on older versions.
+env = { MACOSX_DEPLOYMENT_TARGET = "27.0" }
 run = "blood build menubar.main --release -o ../../target/release/insomniac-menubar"
 
 [tasks.menubar-verify]
