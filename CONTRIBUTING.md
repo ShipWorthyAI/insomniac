@@ -107,7 +107,7 @@ mise run pre-commit # run the pre-commit hook manually
 
 ## Standards & Verification
 
-CI runs `mise run check` on every pull request via [`.github/workflows/ci.yml`](.github/workflows/ci.yml), then builds the unsigned `Insomniac.app` and launches it. Before opening or updating a PR, make sure all of the following pass:
+CI runs `mise run check` on every pull request via [`.github/workflows/ci.yml`](.github/workflows/ci.yml), and a separate job builds the unsigned `Insomniac.app`, launches it and tests it. That job uploads the DMG as `insomniac-unsigned-dmg`, so you can try a pull request without building it. Before opening or updating a PR, make sure all of the following pass:
 
 - **Full verification gate (`mise run check`):**
   - `mise run version-check` (`./scripts/version.sh check`)

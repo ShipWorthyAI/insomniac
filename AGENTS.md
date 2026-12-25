@@ -19,7 +19,7 @@ Open work, bug reports, and feature requests are tracked in **GitHub Issues** at
 
 Tool versions and project tasks live in [`mise.toml`](mise.toml), and linters/formatters/pre-commit hooks are configured in [`hk.pkl`](hk.pkl).
 
-The full verification gate is `mise run check` (`version-check`, `hk check --all`, `build`, `test`, `menubar-test`). CI runs the same gate via [`.github/workflows/ci.yml`](.github/workflows/ci.yml), then builds and launches `Insomniac.app`.
+The full verification gate is `mise run check` (`version-check`, `hk check --all`, `build`, `test`, `menubar-test`). CI runs the same gate via [`.github/workflows/ci.yml`](.github/workflows/ci.yml), and a separate job builds, launches and tests `Insomniac.app`.
 
 From the repository root:
 
