@@ -10,7 +10,7 @@ All contributors and maintainers are expected to follow our [Code of Conduct](CO
 
 - **macOS on Apple Silicon (`aarch64-macos`)** — required for full builds and tests, as Insomniac links against macOS CoreGraphics and IOKit frameworks and compiles a small CoreGraphics C shim.
 - **Xcode Command Line Tools** (`xcode-select --install`) — provides the Apple C compiler and macOS SDK headers.
-- **[mise](https://mise.jdx.dev/)** — installs the pinned Rust (`1.100.1`), [Blood](https://blood-lang.org/) (`0.0.22`), [`hk`](https://hk.jdx.dev/), and linter versions defined in [`mise.toml`](mise.toml).
+- **[mise](https://mise.jdx.dev/)** — installs the pinned Rust (`1.100.1`), [Blood](https://blood-lang.org/) (`0.0.23`), [`hk`](https://hk.jdx.dev/), and linter versions defined in [`mise.toml`](mise.toml).
 
 ```bash
 brew install mise

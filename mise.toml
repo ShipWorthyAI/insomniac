@@ -1,6 +1,6 @@
 [tools]
 rust = "1.100.1"
-"github:anomalyco/blood" = { version = "0.0.22", os = ["linux", "macos/arm64"] }
+"github:anomalyco/blood" = { version = "0.0.23", os = ["linux", "macos/arm64"] }
 hk = "2.14.0"
 jactionlint = "2.6.0"
 pkl = "0.33.1"
