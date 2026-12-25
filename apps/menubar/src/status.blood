@@ -1,0 +1,79 @@
+/// What the status rows say about the session. Times are `std.sys.Clock.now` readings.
+namespace menubar
+
+@derive(Copy, Eq, Show)
+pub enum RowVisibility { Hidden, RunningOnly, Both }
+
+@derive(Eq, Show)
+pub struct StatusRows { running_for: str, blinking_in: str, visibility: RowVisibility }
+
+@derive(Copy)
+priv struct Session { started_at: u64, interval_ns: u64, next_blink_at: u64 }
+
+pub struct StatusDisplay {
+    priv session: Option<Session> = .None
+    priv error: Option<str> = .None
+    /// Cursor moves in the current session, or in the last one when none is running.
+    session_blinks: u64 = 0
+}
+
+/// Shows a running session. `started_at` is `.None` for a new one, which starts now and has no
+/// blinks yet; a session that only restarts its engine passes when it began.
+pub fn StatusDisplay.set_running(mut d: StatusDisplay, interval_ns: u64, started_at: Option<u64>, now: u64) {
+    if started_at is .None { d.session_blinks = 0 }
+    d.error = .None
+    d.session = .Some(Session { started_at: started_at ?? now, interval_ns, next_blink_at: later(now, interval_ns) })
+}
+
+pub fn StatusDisplay.set_stopped(mut d: StatusDisplay) {
+    d.session = .None
+    d.error = .None
+}
+
+/// Shows why the session ended, until the next one starts or stops.
+pub fn StatusDisplay.set_error(mut d: StatusDisplay, message: str) {
+    d.session = .None
+    d.error = .Some(message.clone())
+}
+
+/// Counts down to the next blink again.
+pub fn StatusDisplay.reset_countdown(mut d: StatusDisplay, now: u64) {
+    if d.session is .Some(session) {
+        d.session = .Some(Session { next_blink_at: later(now, session.interval_ns), ..session })
+    }
+}
+
+pub fn StatusDisplay.record_blink(mut d: StatusDisplay) { d.session_blinks += 1 }
+
+/// When the running session began.
+pub fn StatusDisplay.session_started_at(d: StatusDisplay) -> Option<u64> {
+    if d.session is .Some(session) { .Some(session.started_at) } else { .None }
+}
+
+pub fn StatusDisplay.rows_at(d: StatusDisplay, now: u64) -> StatusRows {
+    if d.error is .Some(message) {
+        return StatusRows { running_for: "Error: $message", blinking_in: "", visibility: .RunningOnly }
+    }
+    let .Some(session) = d.session else {
+        return StatusRows { running_for: "", blinking_in: "", visibility: .Hidden }
+    }
+    let elapsed = format_hms(seconds_between(session.started_at, now))
+    let remaining = format_minutes_seconds(seconds_between(now, session.next_blink_at))
+    StatusRows { running_for: "Running for $elapsed", blinking_in: "Blinking in $remaining", visibility: .Both }
+}
+
+/// `now + interval_ns`, or the end of the clock for an interval that would pass it.
+priv fn later(now: u64, interval_ns: u64) -> u64 {
+    if interval_ns > std.u64.MAX - now { std.u64.MAX } else { now + interval_ns }
+}
+
+/// Whole seconds from `from` to `to`, or 0 if `to` is earlier.
+priv fn seconds_between(from: u64, to: u64) -> u64 { if to > from { (to - from) / 1_000_000_000 } else { 0 } }
+
+priv fn format_hms(seconds: u64) -> str {
+    "${seconds / 3600}:${two_digits((seconds / 60) % 60)}:${two_digits(seconds % 60)}"
+}
+
+priv fn format_minutes_seconds(seconds: u64) -> str { "${seconds / 60}:${two_digits(seconds % 60)}" }
+
+priv fn two_digits(n: u64) -> str { if n < 10 { "0$n" } else { "$n" } }

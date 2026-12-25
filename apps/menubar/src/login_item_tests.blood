@@ -1,0 +1,60 @@
+namespace menubar
+
+const AGENT_PATH: str = "/Users/me/Library/LaunchAgents/Insomniac.plist"
+
+test "the agent runs the app at login and says so" {
+    assert launch_agent_plist("/Applications/Insomniac.app/Contents/MacOS/insomniac-menubar") == """
+    <?xml version="1.0" encoding="UTF-8"?>
+    <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+    <plist version="1.0">
+      <dict>
+        <key>Label</key>
+        <string>Insomniac</string>
+        <key>AssociatedBundleIdentifiers</key>
+        <array></array>
+        <key>ProgramArguments</key>
+        <array><string>/Applications/Insomniac.app/Contents/MacOS/insomniac-menubar</string><string>--started-at-login</string></array>
+        <key>RunAtLoad</key>
+        <true/>
+      </dict>
+    </plist>
+    """
+}
+
+test "a path can hold any character" {
+    assert launch_agent_plist("/A&B <1>/app").contains("<string>/A&amp;B &lt;1&gt;/app</string>")
+}
+
+test "enabling replaces the agent an earlier release registered, and disabling removes it" {
+    provide { std.sys.MemFs, std.sys.Env.Test, std.sys.SystemProcess, LoginItem.LaunchAgent } {
+        std.sys.Env.TestControl.set("HOME", "/Users/me")
+        assert !LoginItem.is_enabled()
+
+        std.sys.Fs.make_dir_all("/Users/me/Library/LaunchAgents")?
+        std.sys.write_text(AGENT_PATH, "an agent for an old copy of the app")?
+        assert LoginItem.is_enabled()
+
+        LoginItem.enable()?
+        assert LoginItem.is_enabled()
+        assert std.sys.Fs.read_text(AGENT_PATH)? == launch_agent_plist(std.sys.Process.self_path()?)
+
+        LoginItem.disable()?
+        assert !LoginItem.is_enabled()
+        LoginItem.disable()?
+    }
+}
+
+test "enabling works before anything else has an agent" {
+    provide { std.sys.MemFs, std.sys.Env.Test, std.sys.SystemProcess, LoginItem.LaunchAgent } {
+        std.sys.Env.TestControl.set("HOME", "/Users/me")
+        LoginItem.enable()?
+        assert LoginItem.is_enabled()
+    }
+}
+
+test "without a home directory, start at login is off and can't be turned on" {
+    provide { std.sys.MemFs, std.sys.Env.Test, std.sys.SystemProcess, LoginItem.LaunchAgent } {
+        assert !LoginItem.is_enabled()
+        assert (try { LoginItem.enable()?; "" } catch { e => e.message }) == "HOME is not set"
+    }
+}

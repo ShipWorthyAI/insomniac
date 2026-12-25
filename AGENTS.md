@@ -2,11 +2,12 @@
 
 ## Project context
 
-Insomniac is a macOS cursor-blink utility implemented in Rust:
+Insomniac is a macOS cursor-blink utility. The engine and CLI are Rust and the menubar app is [Blood](https://blood-lang.org/):
 
 - **CLI:** `crates/insomniac/` — see [`crates/insomniac/README.md`](crates/insomniac/README.md)
 - **Core library:** `crates/insomniac-core/` — config, blink, mouse, C shim
-- **Menubar app:** `apps/menubar/` — Tauri v2 macOS app (`ai.shipworthy.insomniac`; requires `cargo-tauri` from mise)
+- **C ABI:** `crates/insomniac-ffi/` — the parts of the core that the menubar app calls, as a static archive
+- **Menubar app:** `apps/menubar/` — Blood macOS app (`ai.shipworthy.insomniac`; the pinned compiler comes from mise)
 
 The CLI must match [`docs/CLI_CONTRACT.md`](docs/CLI_CONTRACT.md).
 
@@ -18,7 +19,7 @@ Open work, bug reports, and feature requests are tracked in **GitHub Issues** at
 
 Tool versions and project tasks live in [`mise.toml`](mise.toml), and linters/formatters/pre-commit hooks are configured in [`hk.pkl`](hk.pkl).
 
-The full verification gate is `mise run check` (`version-check`, `hk check --all`, `build`, `test`). CI runs the same gate via [`.github/workflows/ci.yml`](.github/workflows/ci.yml).
+The full verification gate is `mise run check` (`version-check`, `hk check --all`, `build`, `test`, `menubar-test`). CI runs the same gate via [`.github/workflows/ci.yml`](.github/workflows/ci.yml), then builds and launches `Insomniac.app`.
 
 From the repository root:
 
@@ -28,7 +29,8 @@ mise run lint
 mise run fix
 mise run run -- --help
 mise run run -- --version
-mise exec -- cargo check -p insomniac-menubar
+mise run menubar-check
+mise run menubar-test
 mise run menubar-dev
 ```
 

@@ -10,7 +10,7 @@ All contributors and maintainers are expected to follow our [Code of Conduct](CO
 
 - **macOS on Apple Silicon (`aarch64-macos`)** — required for full builds and tests, as Insomniac links against macOS CoreGraphics and IOKit frameworks and compiles a small CoreGraphics C shim.
 - **Xcode Command Line Tools** (`xcode-select --install`) — provides the Apple C compiler and macOS SDK headers.
-- **[mise](https://mise.jdx.dev/)** — installs the pinned Rust (`1.100.1`), `cargo-tauri` (`2.12.6`), [`hk`](https://hk.jdx.dev/), and linter versions defined in [`mise.toml`](mise.toml).
+- **[mise](https://mise.jdx.dev/)** — installs the pinned Rust (`1.100.1`), [Blood](https://blood-lang.org/) (`0.0.22`), [`hk`](https://hk.jdx.dev/), and linter versions defined in [`mise.toml`](mise.toml).
 
 ```bash
 brew install mise
@@ -39,13 +39,16 @@ mise run check
 ```text
 insomniac/
 ├── apps/
-│   └── menubar/                  # Tauri v2 macOS menubar app (insomniac-menubar)
+│   └── menubar/                  # Blood macOS menubar app
 ├── crates/
 │   ├── insomniac/                # CLI binary crate
-│   └── insomniac-core/           # Shared library (config, engine, blink, mouse, C shim)
+│   ├── insomniac-core/           # Shared library (config, engine, blink, mouse, C shim)
+│   └── insomniac-ffi/            # C ABI over insomniac-core for the menubar app
 ├── docs/
 │   └── CLI_CONTRACT.md           # CLI behavior specification
 ├── scripts/
+│   ├── bundle-menubar.sh         # Packages and signs Insomniac.app and its DMG
+│   ├── check-menubar-app.sh      # Checks and launches the built Insomniac.app
 │   ├── version.sh                # Workspace version check/update helper
 │   └── setup-github-release-secrets.sh
 ├── .github/workflows/            # CI and signed release workflows
@@ -76,15 +79,18 @@ INSOMNIAC_LIVE_CURSOR=1 mise exec -- cargo test -p insomniac-core cursor_move_us
 ### Menubar app
 
 ```bash
-mise exec -- cargo check -p insomniac-menubar
-mise run menubar-dev
+mise run menubar-check           # typecheck and lint
+mise run menubar-test            # tests, which need no menu bar
+mise run menubar-dev             # build the app and run it from the terminal (macOS 15.0+)
 ```
 
 To build a local (unsigned) release bundle or release binary:
 
 ```bash
 mise run menubar-build           # produces target/release/bundle/macos/Insomniac.app and DMG
+mise run menubar-app             # produces only the .app
 mise run menubar-build-nobundle  # compiles the release binary without bundling
+mise run menubar-verify          # checks the built .app and launches it with a temporary home
 ```
 
 See [`apps/menubar/README.md`](apps/menubar/README.md) for menubar architecture and runtime behavior details.
@@ -94,23 +100,24 @@ See [`apps/menubar/README.md`](apps/menubar/README.md) for menubar architecture 
 Linters, formatters, and the `pre-commit` hook are configured in [`hk.pkl`](hk.pkl) and integrated with `mise`:
 
 ```bash
-mise run lint       # run `hk check --all` (rustfmt, clippy, shellcheck, shfmt, taplo, jactionlint, pkl, file hygiene)
+mise run lint       # run `hk check --all` (rustfmt, clippy, Blood check and lint, shellcheck, shfmt, taplo, jactionlint, pkl, file hygiene)
 mise run fix        # run `hk fix --all` to auto-fix formatting and lint issues
 mise run pre-commit # run the pre-commit hook manually
 ```
 
 ## Standards & Verification
 
-CI runs `mise run check` on every pull request via [`.github/workflows/ci.yml`](.github/workflows/ci.yml). Before opening or updating a PR, make sure all of the following pass:
+CI runs `mise run check` on every pull request via [`.github/workflows/ci.yml`](.github/workflows/ci.yml), then builds the unsigned `Insomniac.app` and launches it. Before opening or updating a PR, make sure all of the following pass:
 
 - **Full verification gate (`mise run check`):**
   - `mise run version-check` (`./scripts/version.sh check`)
-  - `mise run lint` (`hk check --all`, including `cargo fmt --check`, `cargo clippy --workspace --all-targets --locked -- -D warnings`, `shellcheck`, `shfmt`, `taplo`, `jactionlint`, `pkl`, and git hygiene checks)
+  - `mise run lint` (`hk check --all`, including `cargo fmt --check`, `cargo clippy --workspace --all-targets --locked -- -D warnings`, `blood check`, `blood lint`, `shellcheck`, `shfmt`, `taplo`, `jactionlint`, `pkl`, and git hygiene checks)
   - `mise run build` (`cargo build`)
   - `mise run test` (`cargo test`)
+  - `mise run menubar-test` (`blood test`, linked with the Rust core)
 - **Rust edition & style:** Rust 2024 edition. Format and lint with `mise run fix`.
 - **CLI contract:** Any change to CLI flags, config parsing, exit codes, stdout/stderr formatting, or blink semantics **must** stay aligned with [`docs/CLI_CONTRACT.md`](docs/CLI_CONTRACT.md) and include matching contract/integration tests.
-- **Versioning:** Do not manually edit version numbers in `Cargo.toml` or `apps/menubar/src-tauri/tauri.conf.json` in feature PRs. Maintainers handle release version bumps with `scripts/version.sh set <version>`.
+- **Versioning:** Do not manually edit version numbers in `Cargo.toml` or `apps/menubar/package.blood` in feature PRs. Maintainers handle release version bumps with `scripts/version.sh set <version>`.
 
 ## Opening Issues & Pull Requests
 
@@ -125,14 +132,14 @@ CI runs `mise run check` on every pull request via [`.github/workflows/ci.yml`](
 2. Keep each PR focused on a single bug fix, feature, or documentation improvement.
 3. Add or update unit/integration tests for your changes.
 4. Update [`docs/CLI_CONTRACT.md`](docs/CLI_CONTRACT.md) and relevant READMEs if user-visible behavior changes.
-5. Run `mise run check` (and `mise exec -- cargo check -p insomniac-menubar` if touching the menubar app).
+5. Run `mise run check` (and `mise run menubar-build` and `mise run menubar-verify` if touching the menubar app).
 6. Open a PR against `main` and complete the pull request checklist.
 
 ## Maintainer Releases
 
 ### Versioning
 
-`Cargo.toml` is the source repository's primary version surface, and `apps/menubar/src-tauri/tauri.conf.json` must match it. Use [`scripts/version.sh`](scripts/version.sh) instead of editing those files separately:
+`Cargo.toml` is the source repository's primary version surface, and the `version` in `apps/menubar/package.blood` must match it. Use [`scripts/version.sh`](scripts/version.sh) instead of editing those files separately:
 
 ```bash
 scripts/version.sh current

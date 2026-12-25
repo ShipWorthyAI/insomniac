@@ -1,0 +1,59 @@
+namespace menubar
+
+/// The listener of the first copy. Fails if `claim` isn't one.
+priv fn listener_of(move claim: InstanceClaim) -> std.os.Fd fails { AppError } {
+    match claim {
+        .First(listener) => move listener,
+        .AlreadyRunning => fail AppError { message: "another copy is running" },
+        .Unprotected(reason) => fail AppError { message: "$reason" },
+    }
+}
+
+priv fn failure_of(move claim: InstanceClaim) -> str needs { std.sys.Fs } {
+    try {
+        std.sys.Fs.close_quiet(listener_of(move claim)?)
+        ""
+    } catch { e => e.message }
+}
+
+test "the first copy listens and a second one finds it" {
+    provide { std.sys.Host } {
+        let dir = std.r#test.TempDir.new()?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let socket = dir.join("si.sock")?
+
+        let listener = listener_of(claim_instance(socket))?
+        defer std.sys.Fs.close_quiet(move listener)
+        assert failure_of(claim_instance(socket)) == "another copy is running"
+        // The running copy hears about it: a connection that is already closed, without a message.
+        let launch = std.sys.Unix.accept(listener)?
+        defer std.sys.Fs.close_quiet(move launch)
+        let sent = std.bytes.Bytes.new()
+        assert std.sys.Fs.read_some(launch, mut sent)? == 0
+    }
+}
+
+test "a socket left by a copy that died is replaced" {
+    provide { std.sys.Host } {
+        let dir = std.r#test.TempDir.new()?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let socket = dir.join("si.sock")?
+
+        let dead = listener_of(claim_instance(socket))?
+        std.sys.Fs.close_quiet(move dead)
+        assert std.sys.Fs.exists(socket)?
+        let listener = listener_of(claim_instance(socket))?
+        std.sys.Fs.close_quiet(move listener)
+
+        release_instance(socket)
+        assert !std.sys.Fs.exists(socket)?
+    }
+}
+
+test "a socket that can't be made doesn't stop the app" {
+    provide { std.sys.Host } {
+        let dir = std.r#test.TempDir.new()?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        assert failure_of(claim_instance(dir.join("missing/si.sock")?)).contains("missing/si.sock")
+    }
+}

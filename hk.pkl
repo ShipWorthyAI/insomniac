@@ -23,6 +23,11 @@ steps {
     depends = "cargo-fmt"
     exclusive = true
   }
+  ["blood"] {
+    glob = List("apps/menubar/**/*.blood")
+    // Blood checks a whole package, not a list of files.
+    check = "cd apps/menubar && blood check && blood lint"
+  }
   ["shellcheck"] = Builtins.shellcheck
   ["shfmt"] = Builtins.shfmt
   ["taplo"] = Builtins.taplo

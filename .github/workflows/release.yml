@@ -283,7 +283,7 @@ jobs:
           [[artifact]]
           path = "dist/Insomniac-${VERSION}-darwin-arm64.dmg"
           bin = []
-          requires = { os_min = "11.0" }
+          requires = { os_min = "15.0" }
           EOF
 
       - name: Sign packslip manifest

@@ -1,0 +1,305 @@
+/// In-memory stand-ins for the app's services, and the controls tests drive them with.
+namespace menubar
+
+pub bundle Fakes = { Core.Fake, Shell.Fake, Power.Fake, LoginItem.Fake, AppLog.Capture, std.sys.Clock.Test }
+
+const DEFAULT_SETTINGS: Settings = Settings {
+    interval_minutes: 3, dry_run: false, verbose: false, allow_display_sleep: true,
+}
+
+priv fn raise(move error: Option<str>) fails { AppError } {
+    if error is .Some(message) { fail AppError { message: message.clone() } }
+}
+
+// The core
+
+struct FakeCoreState {
+    settings: Settings = DEFAULT_SETTINGS
+    problem: Option<str> = .None
+    save_error: Option<str> = .None
+    running: Option<u64> = .None
+    starts: Vec<u64> = []
+    /// Reported while the engine is being stopped, before its `Stopped`.
+    last_words: Vec<EngineEvent> = []
+    events: Vec<TaggedEvent> = []
+    has_status: bool = false
+    /// The metrics file, which another process can change.
+    blinks_on_disk: u64 = 0
+    sessions_on_disk: u64 = 0
+    metrics_error: Option<str> = .None
+}
+
+pub shareable service CoreControl {
+    /// Queues an event from the engine that is running, or was running last.
+    fn report(event: EngineEvent);
+    fn report_from(generation: u64, event: EngineEvent);
+    /// Makes the running engine report this while it is being stopped.
+    fn report_on_stop(event: EngineEvent);
+    /// Ends the running engine as if its thread had returned.
+    fn end_engine();
+    fn set_problem(message: str);
+    fn fail_saving(message: str);
+    fn fail_metrics(message: str);
+    fn set_metrics_file(blinks: u64, sessions: u64);
+    /// Blinks and sessions in the metrics file.
+    fn metrics_file() -> (u64, u64);
+    fn saved_settings() -> Settings;
+    /// The generation of every engine started so far.
+    fn starts() -> Vec<u64>;
+    fn has_status() -> bool;
+}
+
+fn fake_metrics(blinks: u64, sessions: u64) -> Metrics {
+    let average: f64 = if sessions == 0 { 0.0 } else { blinks.to_f64() / sessions.to_f64() }
+    Metrics { total_blinks: blinks, session_count: sessions, average_blinks_per_session: average }
+}
+
+pub layer Core.Fake: Core, CoreControl {
+    let state: Shared<Mutex<FakeCoreState>> = Shared.new_mutex(FakeCoreState {})
+    fn load_settings() -> LoadedSettings {
+        Shared.with_mutex(state) { mut s => LoadedSettings { settings: s.settings, problem: s.problem.clone() } }
+    }
+    fn save_settings(settings: Settings) fails { AppError } {
+        let error = Shared.with_mutex(state) { mut s =>
+            if s.save_error is .None { s.settings = settings }
+            s.save_error.clone()
+        }
+        raise(move error)?
+    }
+    fn engine_interval_ns() -> u64 fails { AppError } {
+        Shared.with_mutex(state) { mut s => s.settings.interval_minutes.to_u64() * 60_000_000_000 }
+    }
+    fn start_engine(generation: u64) fails { AppError } {
+        Shared.with_mutex(state) { mut s =>
+            s.running = .Some(generation)
+            s.starts.push(generation)
+        }
+    }
+    fn engine_is_running() -> bool { Shared.with_mutex(state) { mut s => s.running is .Some(_) } }
+    fn stop_engine() {
+        Shared.with_mutex(state) { mut s =>
+            if s.running is .Some(generation) {
+                for event in s.last_words { s.events.push(TaggedEvent { generation, event: event.clone() }) }
+                s.events.push(TaggedEvent { generation, event: .Stopped })
+            }
+            s.last_words = []
+            s.running = .None
+        }
+    }
+    fn next_event() -> Option<TaggedEvent> {
+        Shared.with_mutex(state) { mut s => try { .Some(s.events.remove(0)?) } catch { std.NotFound { .. } => .None } }
+    }
+    fn write_status() fails { AppError } { Shared.with_mutex(state) { mut s => s.has_status = true } }
+    fn clear_status() fails { AppError } { Shared.with_mutex(state) { mut s => s.has_status = false } }
+    fn load_metrics() -> Metrics {
+        Shared.with_mutex(state) { mut s => fake_metrics(s.blinks_on_disk, s.sessions_on_disk) }
+    }
+    fn record_session() -> Metrics fails { AppError } {
+        raise(Shared.with_mutex(state) { mut s => s.metrics_error.clone() })?
+        Shared.with_mutex(state) { mut s =>
+            s.sessions_on_disk += 1
+            fake_metrics(s.blinks_on_disk, s.sessions_on_disk)
+        }
+    }
+    fn record_blink() -> Metrics fails { AppError } {
+        raise(Shared.with_mutex(state) { mut s => s.metrics_error.clone() })?
+        Shared.with_mutex(state) { mut s =>
+            s.blinks_on_disk += 1
+            fake_metrics(s.blinks_on_disk, s.sessions_on_disk)
+        }
+    }
+    fn report(event: EngineEvent) {
+        Shared.with_mutex(state) { mut s =>
+            let generation: u64 = if s.starts.len() == 0 { 0 } else { s.starts[s.starts.len() - 1] }
+            s.events.push(TaggedEvent { generation, event: event.clone() })
+        }
+    }
+    fn report_from(generation: u64, event: EngineEvent) {
+        Shared.with_mutex(state) { mut s => s.events.push(TaggedEvent { generation, event: event.clone() }) }
+    }
+    fn report_on_stop(event: EngineEvent) { Shared.with_mutex(state) { mut s => s.last_words.push(event.clone()) } }
+    fn end_engine() { Shared.with_mutex(state) { mut s => s.running = .None } }
+    fn set_problem(message: str) { Shared.with_mutex(state) { mut s => s.problem = .Some(message.clone()) } }
+    fn fail_saving(message: str) { Shared.with_mutex(state) { mut s => s.save_error = .Some(message.clone()) } }
+    fn fail_metrics(message: str) { Shared.with_mutex(state) { mut s => s.metrics_error = .Some(message.clone()) } }
+    fn set_metrics_file(blinks: u64, sessions: u64) {
+        Shared.with_mutex(state) { mut s =>
+            s.blinks_on_disk = blinks
+            s.sessions_on_disk = sessions
+        }
+    }
+    fn metrics_file() -> (u64, u64) { Shared.with_mutex(state) { mut s => (s.blinks_on_disk, s.sessions_on_disk) } }
+    fn saved_settings() -> Settings { Shared.with_mutex(state) { mut s => s.settings } }
+    fn starts() -> Vec<u64> { Shared.with_mutex(state) { mut s => s.starts.clone() } }
+    fn has_status() -> bool { Shared.with_mutex(state) { mut s => s.has_status } }
+}
+
+// The shell
+
+struct FakeRow { parent: Option<MenuItem>, item: MenuItem, kind: RowKind, title: str, checked: bool = false }
+
+struct FakeShellState {
+    rows: Vec<FakeRow> = []
+    icon: Option<TrayIcon> = .None
+    ticking: bool = false
+    timers: Vec<(u64, u64)> = []
+    watching_power: bool = false
+    quitting: bool = false
+    tray_error: Option<str> = .None
+}
+
+pub shareable service ShellControl {
+    /// The menu, or one of its submenus, from top to bottom: `title`, `[title]` for a label that
+    /// can't be chosen, `title >` for a submenu and `---` for a separator.
+    fn menu(parent: Option<MenuItem>) -> Vec<str>;
+    /// The items with a check mark.
+    fn checked() -> Vec<MenuItem>;
+    fn icon() -> Option<TrayIcon>;
+    fn is_ticking() -> bool;
+    /// The delay and token of every `after` since the last call.
+    fn take_timers() -> Vec<(u64, u64)>;
+    fn is_watching_power() -> bool;
+    fn is_quitting() -> bool;
+    fn fail_tray(message: str);
+}
+
+priv fn draw_row(row: FakeRow) -> str {
+    match row.kind {
+        .Label => "[${row.title}]",
+        .Submenu => "${row.title} >",
+        .Separator => "---",
+        .Action | .Quit => row.title.clone(),
+    }
+}
+
+pub layer Shell.Fake: Shell, ShellControl {
+    let state: Shared<Mutex<FakeShellState>> = Shared.new_mutex(FakeShellState {})
+    fn show_tray(icon: TrayIcon, _tooltip: str) fails { AppError } {
+        raise(Shared.with_mutex(state) { mut s => s.tray_error.clone() })?
+        Shared.with_mutex(state) { mut s => s.icon = .Some(icon) }
+    }
+    fn add_row(parent: Option<MenuItem>, item: MenuItem, kind: RowKind, title: str) {
+        Shared.with_mutex(state) { mut s => s.rows.push(FakeRow { parent, item, kind, title: title.clone() }) }
+    }
+    fn insert_row(index: u64, item: MenuItem, kind: RowKind, title: str) {
+        // Tests only insert above every other row, where the index is also the one in `rows`.
+        Shared.with_mutex(state) { mut s =>
+            let row = FakeRow { parent: .None, item, kind, title: title.clone() }
+            let inserted = try { s.rows.insert(index, row)?; true } catch { std.NotFound { .. } => false }
+            assert inserted
+        }
+    }
+    fn remove_row(item: MenuItem) { Shared.with_mutex(state) { mut s => s.rows.retain({ row => row.item != item }) } }
+    fn set_title(item: MenuItem, title: str) {
+        Shared.with_mutex(state) { mut s =>
+            for i in 0..s.rows.len() { if s.rows[i].item == item { s.rows[i].title = title.clone() } }
+        }
+    }
+    fn set_checked(item: MenuItem, checked: bool) {
+        Shared.with_mutex(state) { mut s =>
+            for i in 0..s.rows.len() { if s.rows[i].item == item { s.rows[i].checked = checked } }
+        }
+    }
+    fn set_icon(icon: TrayIcon) { Shared.with_mutex(state) { mut s => s.icon = .Some(icon) } }
+    fn set_ticking(on: bool) { Shared.with_mutex(state) { mut s => s.ticking = on } }
+    fn after(delay_ms: u64, token: u64) { Shared.with_mutex(state) { mut s => s.timers.push((delay_ms, token)) } }
+    fn watch_power() fails { AppError } { Shared.with_mutex(state) { mut s => s.watching_power = true } }
+    fn quit() { Shared.with_mutex(state) { mut s => s.quitting = true } }
+    fn menu(parent: Option<MenuItem>) -> Vec<str> {
+        Shared.with_mutex(state) { mut s => [draw_row(row) for row in s.rows if row.parent == parent] }
+    }
+    fn checked() -> Vec<MenuItem> { Shared.with_mutex(state) { mut s => [row.item for row in s.rows if row.checked] } }
+    fn icon() -> Option<TrayIcon> { Shared.with_mutex(state) { mut s => s.icon } }
+    fn is_ticking() -> bool { Shared.with_mutex(state) { mut s => s.ticking } }
+    fn take_timers() -> Vec<(u64, u64)> { Shared.with_mutex(state) { mut s => std.mem.replace(mut s.timers, []) } }
+    fn is_watching_power() -> bool { Shared.with_mutex(state) { mut s => s.watching_power } }
+    fn is_quitting() -> bool { Shared.with_mutex(state) { mut s => s.quitting } }
+    fn fail_tray(message: str) { Shared.with_mutex(state) { mut s => s.tray_error = .Some(message.clone()) } }
+}
+
+// Power assertions
+
+struct FakePowerState {
+    next_id: u32 = 10
+    acquired: Vec<(str, str)> = []
+    released: Vec<u32> = []
+    acquire_error: Option<i32> = .None
+    release_error: Option<i32> = .None
+}
+
+pub shareable service PowerControl {
+    /// The type and name of every assertion asked for. The first one granted has id 10.
+    fn acquired() -> Vec<(str, str)>;
+    fn released() -> Vec<u32>;
+    fn fail_acquire(code: i32);
+    fn fail_release(code: i32);
+}
+
+pub layer Power.Fake: Power, PowerControl {
+    let state: Shared<Mutex<FakePowerState>> = Shared.new_mutex(FakePowerState {})
+    fn acquire(kind: str, name: str) -> u32 fails { PowerError } {
+        let error = Shared.with_mutex(state) { mut s =>
+            s.acquired.push((kind.clone(), name.clone()))
+            s.acquire_error
+        }
+        if error is .Some(code) { fail PowerError.Acquire(code) }
+        Shared.with_mutex(state) { mut s =>
+            s.next_id += 1
+            s.next_id - 1
+        }
+    }
+    fn release(id: u32) fails { PowerError } {
+        let error = Shared.with_mutex(state) { mut s =>
+            s.released.push(id)
+            s.release_error
+        }
+        if error is .Some(code) { fail PowerError.Release(code) }
+    }
+    fn acquired() -> Vec<(str, str)> { Shared.with_mutex(state) { mut s => s.acquired.clone() } }
+    fn released() -> Vec<u32> { Shared.with_mutex(state) { mut s => s.released.clone() } }
+    fn fail_acquire(code: i32) { Shared.with_mutex(state) { mut s => s.acquire_error = .Some(code) } }
+    fn fail_release(code: i32) { Shared.with_mutex(state) { mut s => s.release_error = .Some(code) } }
+}
+
+// Start at login
+
+struct FakeLoginItemState { enabled: bool = false, enables: u64 = 0, enable_error: Option<str> = .None }
+
+pub shareable service LoginItemControl {
+    fn set_enabled(enabled: bool);
+    /// How many times the app registered itself.
+    fn enables() -> u64;
+    fn fail_enable(message: str);
+}
+
+pub layer LoginItem.Fake: LoginItem, LoginItemControl {
+    let state: Shared<Mutex<FakeLoginItemState>> = Shared.new_mutex(FakeLoginItemState {})
+    fn is_enabled() -> bool { Shared.with_mutex(state) { mut s => s.enabled } }
+    fn enable() fails { AppError } {
+        raise(Shared.with_mutex(state) { mut s => s.enable_error.clone() })?
+        Shared.with_mutex(state) { mut s =>
+            s.enabled = true
+            s.enables += 1
+        }
+    }
+    fn disable() fails { AppError } { Shared.with_mutex(state) { mut s => s.enabled = false } }
+    fn set_enabled(enabled: bool) { Shared.with_mutex(state) { mut s => s.enabled = enabled } }
+    fn enables() -> u64 { Shared.with_mutex(state) { mut s => s.enables } }
+    fn fail_enable(message: str) { Shared.with_mutex(state) { mut s => s.enable_error = .Some(message.clone()) } }
+}
+
+// The log
+
+pub shareable service LogControl {
+    /// Every line so far, as `LEVEL message`.
+    fn lines() -> Vec<str>;
+}
+
+pub layer AppLog.Capture: AppLog, LogControl {
+    let state: Shared<Mutex<Vec<str>>> = Shared.new_mutex<Vec<str>>([])
+    fn write(level: LogLevel, message: str) {
+        let name = match level { .Info => "INFO", .Warn => "WARN", .Error => "ERROR" }
+        Shared.with_mutex(state) { mut lines => lines.push("$name $message") }
+    }
+    fn lines() -> Vec<str> { Shared.with_mutex(state) { mut lines => lines.clone() } }
+}

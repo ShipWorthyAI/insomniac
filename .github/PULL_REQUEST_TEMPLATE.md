@@ -8,7 +8,7 @@
 
 ## Checklist
 
-- [ ] `mise run check` passes (`version-check`, `hk` lint/format/clippy, `build`, `test`)
+- [ ] `mise run check` passes (`version-check`, `hk` lint/format/clippy, `build`, `test`, `menubar-test`)
 - [ ] `docs/CLI_CONTRACT.md` updated if CLI behavior changed (or N/A)
 - [ ] Relevant documentation (`README.md`, `apps/menubar/README.md`, `crates/insomniac/README.md`, etc.) updated if user-facing behavior changed (or N/A)
-- [ ] Menubar build/check verified (`mise exec -- cargo check -p insomniac-menubar`) if menubar code changed (or N/A)
+- [ ] Menubar app built and launched (`mise run menubar-build`, `mise run menubar-verify`) if menubar code changed (or N/A)

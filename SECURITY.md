@@ -31,7 +31,7 @@ To help us reproduce and triage the report quickly, please include:
 
 Security reports are particularly welcome in the following areas:
 
-- **Cursor control & native C shim:** CoreGraphics cursor read/warp calls (`crates/insomniac-core/csrc/insomniac_cg.c`), display bounds clamping, and memory safety across the Rust/C FFI boundary.
+- **Cursor control & native C shim:** CoreGraphics cursor read/warp calls (`crates/insomniac-core/csrc/insomniac_cg.c`), display bounds clamping, and memory safety across the Rust/C FFI boundary, including the C ABI the menubar app uses (`crates/insomniac-ffi/`).
 - **IOKit power assertions & sleep/wake lifecycle:** Power assertion creation/release, display-sleep policy enforcement, and sleep/wake handling in `apps/menubar/`.
 - **Local configuration, status, and metrics files:** Parsing and atomic persistence under `~/Library/Application Support/insomniac/` (including config injection, malformed input crashes, or symlink/path handling).
 - **Release & supply-chain security:** Apple Developer ID signing and notarization, GitHub Actions release workflow isolation, Homebrew tap dispatch, and [Packslip](https://packslip.dev/) / GitHub Build Provenance attestation verification.

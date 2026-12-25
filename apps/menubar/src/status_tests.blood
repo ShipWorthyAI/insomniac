@@ -1,0 +1,88 @@
+namespace menubar
+
+const SECOND_NS: u64 = 1_000_000_000
+/// Any reading far enough from 0.
+const NOW: u64 = 1000 * SECOND_NS
+
+test "a running session shows both rows" {
+    let status = StatusDisplay {}
+    status.set_running(180 * SECOND_NS, .Some(NOW - 125 * SECOND_NS), NOW - 138 * SECOND_NS)
+    assert status.rows_at(NOW)
+        == StatusRows { running_for: "Running for 0:02:05", blinking_in: "Blinking in 0:42", visibility: .Both }
+}
+
+test "no session, no rows" {
+    assert StatusDisplay {}.rows_at(NOW) == StatusRows { running_for: "", blinking_in: "", visibility: .Hidden }
+}
+
+test "stopping clears the rows" {
+    let status = StatusDisplay {}
+    status.set_running(60 * SECOND_NS, .Some(NOW), NOW)
+    assert status.rows_at(NOW)
+        == StatusRows { running_for: "Running for 0:00:00", blinking_in: "Blinking in 1:00", visibility: .Both }
+    status.set_stopped()
+    assert status.rows_at(NOW) == StatusRows { running_for: "", blinking_in: "", visibility: .Hidden }
+}
+
+test "an engine restart keeps the session's start" {
+    let status = StatusDisplay {}
+    status.set_running(180 * SECOND_NS, .None, NOW)
+    status.set_running(300 * SECOND_NS, status.session_started_at(), NOW + 125 * SECOND_NS)
+    assert status.session_started_at() == .Some(NOW)
+    assert status.rows_at(NOW + 125 * SECOND_NS).running_for == "Running for 0:02:05"
+}
+
+test "hours have no leading zero and minutes do" {
+    let status = StatusDisplay {}
+    status.set_running(60 * SECOND_NS, .Some(0), 0)
+    assert status.rows_at(3_661 * SECOND_NS).running_for == "Running for 1:01:01"
+}
+
+test "the countdown waits at zero and starts over" {
+    let status = StatusDisplay {}
+    status.set_running(60 * SECOND_NS, .None, NOW)
+    assert status.rows_at(NOW + 90 * SECOND_NS).blinking_in == "Blinking in 0:00"
+    status.reset_countdown(NOW + 90 * SECOND_NS)
+    assert status.rows_at(NOW + 90 * SECOND_NS).blinking_in == "Blinking in 1:00"
+}
+
+test "an error shows one row until the next session" {
+    let status = StatusDisplay {}
+    status.set_running(60 * SECOND_NS, .None, NOW)
+    status.set_error("simulated worker failure")
+    assert status.rows_at(NOW)
+        == StatusRows { running_for: "Error: simulated worker failure", blinking_in: "", visibility: .RunningOnly }
+    status.set_running(60 * SECOND_NS, .None, NOW)
+    assert status.rows_at(NOW).visibility == .Both
+}
+
+test "blinks count up" {
+    let status = StatusDisplay {}
+    status.record_blink()
+    status.record_blink()
+    assert status.session_blinks == 2
+}
+
+test "a new session starts counting blinks at zero" {
+    let status = StatusDisplay {}
+    status.record_blink()
+    status.set_running(180 * SECOND_NS, .None, NOW)
+    assert status.session_blinks == 0
+}
+
+test "an engine restart keeps the session's blinks" {
+    let status = StatusDisplay {}
+    status.set_running(180 * SECOND_NS, .None, NOW)
+    status.record_blink()
+    status.record_blink()
+    status.set_running(300 * SECOND_NS, status.session_started_at(), NOW)
+    assert status.session_blinks == 2
+}
+
+test "counting a blink doesn't change the rows" {
+    let status = StatusDisplay {}
+    status.set_running(180 * SECOND_NS, .Some(NOW - 125 * SECOND_NS), NOW)
+    let before = status.rows_at(NOW)
+    status.record_blink()
+    assert status.rows_at(NOW) == before
+}

@@ -1,0 +1,22 @@
+namespace menubar
+
+test "the toggle offers the opposite of what is happening" {
+    assert session_toggle_label(false) == "Start"
+    assert session_toggle_label(true) == "Stop"
+}
+
+test "usage labels" {
+    let metrics = Metrics { total_blinks: 9, session_count: 4, average_blinks_per_session: 2.25 }
+    assert UsageLabels.from_counts(3, metrics) == UsageLabels {
+        session_blinks: "Session Blinks: 3"
+        total_blinks: "All-time Blinks: 9"
+        average_blinks: "Average per session: 2.25"
+    }
+}
+
+test "every choice survives the trip through its code" {
+    for item in CHOICES { assert MenuItem.from_code(item.code()) == .Some(item) }
+    assert MenuItem.from_code(0) == .None
+    assert MenuItem.from_code(MenuItem.Quit.code()) == .None
+    assert MenuItem.from_code(MenuItem.SessionHeader.code()) == .None
+}

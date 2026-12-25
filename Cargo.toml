@@ -1,10 +1,6 @@
 [workspace]
 resolver = "2"
-members = [
-  "crates/insomniac",
-  "crates/insomniac-core",
-  "apps/menubar/src-tauri",
-]
+members = ["crates/insomniac", "crates/insomniac-core", "crates/insomniac-ffi"]
 
 [workspace.package]
 version = "0.1.1"

@@ -1,0 +1,44 @@
+/// The menubar app's entry point and the shell's way back into Blood.
+namespace menubar
+
+/// Everything the app runs on. `main` and `on_shell_event` both provide it.
+pub bundle Production = { CoreSys, ShellSys, Core.Live, Shell.Live, Power.Live, LoginItem.LaunchAgent, AppLog.File }
+
+/// What `on_shell_event` needs from one call to the next.
+priv struct Running {
+    app: App
+    /// Whether the instance socket is this copy's to remove.
+    owns_socket: bool
+}
+
+pub fn main() {
+    provide { Production, std.sys.Host } {
+        let owns_socket = match claim_instance(INSTANCE_SOCKET) {
+            .AlreadyRunning => return,
+            .First(listener) => {
+                ShellSys.accept_launches(std.os.into_raw(move listener))
+                true
+            }
+            .Unprotected(reason) => {
+                AppLog.warn("can't tell whether Insomniac is already running: $reason")
+                false
+            }
+        }
+        CoreSys.init(.Some(ShellSys.core_ready_symbol()))
+        let running = std.hot.box_new(Running { app: App.new(), owns_socket })
+        // Never returns: AppKit exits the process, after `.Quitting` has been handled.
+        ShellSys.run(ShellSys.on_event_symbol(), running)
+    }
+}
+
+/// Called by the shell on the main thread, never while an earlier call is still running.
+@c_fn("insomniac_menubar_on_event")
+pub fn on_shell_event(running_box: u64, kind: u32, value: u64) {
+    let .Some(event) = ShellEvent.from_code(kind, value) else { return }
+    provide { Production, std.sys.Host } {
+        let running = std.hot.box_take<Running>(running_box)
+        running.app.handle(event, std.os.args())
+        if event == .Quitting && running.owns_socket { release_instance(INSTANCE_SOCKET) }
+        std.hot.box_put(running_box, move running)
+    }
+}

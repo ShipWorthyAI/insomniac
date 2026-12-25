@@ -1,0 +1,24 @@
+namespace menubar
+
+/// Links the real core. Only calls that leave the user's files and cursor alone belong here:
+/// `crates/insomniac-ffi/tests/c_abi.rs` runs a whole session in a temporary home.
+test "values and failures cross into the Rust core and back" {
+    provide { CoreSys, Core.Live } {
+        CoreSys.init(.None)
+        assert Core.engine_interval_ns()? == 180_000_000_000
+        assert !Core.engine_is_running()
+        assert Core.next_event() is .None
+
+        // Refused before the config file is touched.
+        let invalid = Settings { interval_minutes: 0, dry_run: true, verbose: false, allow_display_sleep: true }
+        assert (try { Core.save_settings(invalid)?; "" } catch { e => e.message }) == "InvalidInterval"
+        assert (try { Core.write_status()?; "" } catch { e => e.message }) == "no engine was started"
+        Core.stop_engine()
+
+        let metrics = Core.load_metrics()
+        if metrics.session_count > 0 {
+            let average = metrics.total_blinks.to_f64() / metrics.session_count.to_f64()
+            assert metrics.average_blinks_per_session == average
+        }
+    }
+}

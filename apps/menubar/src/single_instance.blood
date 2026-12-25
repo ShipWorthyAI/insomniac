@@ -1,0 +1,38 @@
+/// Makes sure that only one copy of the app runs for the user.
+///
+/// The running copy listens on a Unix socket. The path is the one releases up to 0.1.1 use, so an
+/// old copy and a new one exclude each other too.
+namespace menubar
+
+pub const INSTANCE_SOCKET: str = "/tmp/ai_shipworthy_insomniac_si.sock"
+
+/// The outcome of `claim_instance`. Keep `First`'s listener open for as long as the app runs.
+pub linear enum InstanceClaim {
+    First { listener: std.os.Fd }
+    /// Another copy is running, and this call told it about this launch.
+    AlreadyRunning
+    /// The socket can't be used, so nothing stops a second copy.
+    Unprotected { reason: std.sys.IoError }
+}
+
+/// Connects to the running copy, or becomes it.
+pub fn claim_instance(path: str) -> InstanceClaim needs { std.sys.Unix, std.sys.Fs } {
+    let refusal = try {
+        let running = std.sys.Unix.connect(path)?
+        // Connecting is the whole message. Releases up to 0.1.1 log it when the socket closes.
+        std.sys.Fs.close_quiet(move running)
+        return .AlreadyRunning
+    } catch { e => e }
+    match refusal.kind {
+        .NotFound => ()
+        // The copy that made this socket has gone.
+        .Other(code) if code == std.os.ECONNREFUSED => release_instance(path)
+        _ => return .Unprotected(refusal)
+    }
+    try { .First(std.sys.Unix.listen(path, 16)?) } catch { reason => .Unprotected(reason) }
+}
+
+/// Removes the socket. Call it on the way out.
+pub fn release_instance(path: str) needs { std.sys.Fs } {
+    let _ = try std.sys.Fs.remove(path)
+}

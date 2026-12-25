@@ -1,0 +1,75 @@
+/// The tray icon's blink: closing, closed, opening, open again.
+namespace menubar
+
+priv const FRAME_MS: u64 = 200
+
+@derive(Copy, Eq, Show)
+pub enum BlinkFrame { Closing, Closed, Opening }
+
+/// One blink's place among all blinks, so a timer left over from an earlier one does nothing.
+pub struct BlinkAnimation {
+    priv generation: u64 = 0
+    frame: Option<BlinkFrame> = .None
+}
+
+@derive(Copy, Eq, Show)
+pub enum BlinkStep { Show { frame: BlinkFrame }, Finish }
+
+/// Starts over from the first frame and returns the new blink's generation.
+pub fn BlinkAnimation.start(mut a: BlinkAnimation) -> u64 {
+    a.generation += 1
+    a.frame = .Some(.Closing)
+    a.generation
+}
+
+/// Takes a blink's next step. Returns `false`, changing nothing, unless it is the latest blink.
+pub fn BlinkAnimation.advance(mut a: BlinkAnimation, generation: u64, step: BlinkStep) -> bool {
+    if generation != a.generation { return false }
+    a.frame = match step { .Show(frame) => .Some(frame), .Finish => .None }
+    true
+}
+
+/// Opens the eye and ignores the steps still to come.
+pub fn BlinkAnimation.cancel(mut a: BlinkAnimation) {
+    a.generation += 1
+    a.frame = .None
+}
+
+pub fn BlinkAnimation.icon(a: BlinkAnimation, active: bool) -> TrayIcon {
+    if !active { return .Inactive }
+    match a.frame {
+        .None => .Active,
+        .Some(.Closing) => .BlinkClosing,
+        .Some(.Closed) => .BlinkClosed,
+        .Some(.Opening) => .BlinkOpening,
+    }
+}
+
+/// Starts a blink and asks the shell for a call at each later step.
+pub fn BlinkAnimation.play(mut a: BlinkAnimation) needs { Shell } {
+    let generation = a.start()
+    Shell.after(FRAME_MS, step_token(generation, .Show(.Closed)))
+    Shell.after(FRAME_MS * 2, step_token(generation, .Show(.Opening)))
+    Shell.after(FRAME_MS * 4, step_token(generation, .Finish))
+}
+
+/// Takes the step that `play` asked the shell to announce with `token`.
+pub fn BlinkAnimation.elapsed(mut a: BlinkAnimation, token: u64) -> bool {
+    let step: BlinkStep = match token % 4 {
+        1 => .Show(.Closed),
+        2 => .Show(.Opening),
+        3 => .Finish,
+        _ => return false,
+    }
+    a.advance(token / 4, step)
+}
+
+priv fn step_token(generation: u64, step: BlinkStep) -> u64 {
+    let place: u64 = match step {
+        .Show(.Closing) => 0,
+        .Show(.Closed) => 1,
+        .Show(.Opening) => 2,
+        .Finish => 3,
+    }
+    generation * 4 + place
+}

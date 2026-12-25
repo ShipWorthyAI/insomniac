@@ -1,6 +1,6 @@
 [tools]
 rust = "1.100.1"
-"cargo:tauri-cli" = "2.12.6"
+"github:anomalyco/blood" = { version = "0.0.22", os = ["linux", "macos/arm64"] }
 hk = "2.14.0"
 jactionlint = "2.6.0"
 pkl = "0.33.1"
@@ -17,7 +17,7 @@ description = "Check Rust formatting"
 run = "cargo fmt --check"
 
 [tasks.version-check]
-description = "Check Cargo and Tauri version consistency"
+description = "Check Cargo and Blood version consistency"
 run = "./scripts/version.sh check"
 
 [tasks.build]
@@ -49,26 +49,55 @@ description = "Run the hk pre-commit hook"
 run = "hk run pre-commit"
 
 [tasks.check]
-description = "Full verification gate (version-check, lint, build, test)"
+description = "Full verification gate (version-check, lint, build, test, menubar-test)"
 run = [
   { task = "version-check" },
   { task = "lint" },
   { task = "build" },
   { task = "test" },
+  { task = "menubar-test" },
 ]
 
-[tasks.menubar-dev]
-description = "Run the menubar app in development mode"
+[tasks.menubar-core]
+description = "Build the Rust core archive that the menubar app links"
+run = [
+  "cargo build --release --locked -p insomniac-ffi",
+  "mkdir -p apps/menubar/vendor/lib",
+  "cp target/release/libinsomniac_ffi.a apps/menubar/vendor/lib/",
+]
+
+[tasks.menubar-check]
+description = "Typecheck and lint the menubar app"
 dir = "apps/menubar"
-run = "cargo tauri dev"
+run = ["blood check", "blood lint"]
+
+[tasks.menubar-test]
+description = "Run the menubar app's tests"
+depends = ["menubar-core"]
+dir = "apps/menubar"
+run = "blood test"
+
+[tasks.menubar-dev]
+description = "Build Insomniac.app and run it with its log in the terminal"
+depends = ["menubar-app"]
+run = "target/release/bundle/macos/Insomniac.app/Contents/MacOS/insomniac-menubar"
+
+[tasks.menubar-app]
+description = "Build Insomniac.app without a DMG"
+depends = ["menubar-build-nobundle"]
+run = "./scripts/bundle-menubar.sh --app-only"
 
 [tasks.menubar-build]
-description = "Bundle Insomniac.app and DMG via cargo tauri build"
-dir = "apps/menubar"
-env = { CI = "true" }
-run = "cargo tauri build"
+description = "Bundle Insomniac.app and DMG, signed and notarized if APPLE_* are set"
+depends = ["menubar-build-nobundle"]
+run = "./scripts/bundle-menubar.sh"
 
 [tasks.menubar-build-nobundle]
-description = "Compile release menubar binary without bundling"
+description = "Compile the release menubar binary without bundling"
+depends = ["menubar-core"]
 dir = "apps/menubar"
-run = "cargo tauri build --no-bundle"
+run = "blood build menubar.main --release -o ../../target/release/insomniac-menubar"
+
+[tasks.menubar-verify]
+description = "Check the built Insomniac.app and launch it with a temporary home"
+run = "./scripts/check-menubar-app.sh"

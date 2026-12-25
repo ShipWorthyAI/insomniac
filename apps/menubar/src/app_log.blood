@@ -1,0 +1,49 @@
+/// The app's log: `~/Library/Logs/ai.shipworthy.insomniac/Insomniac.log`, and standard output.
+namespace menubar
+
+priv const LOG_DIR: str = "Library/Logs/ai.shipworthy.insomniac"
+priv const LOG_FILE: str = "Insomniac.log"
+/// The file starts over instead of growing past this many bytes.
+priv const MAX_LOG_BYTES: u64 = 40_000
+
+@derive(Copy, Eq, Show)
+pub enum LogLevel { Info, Warn, Error }
+
+pub service AppLog default AppLog.File {
+    /// Never fails: a log that can't be written must not stop the app.
+    fn write(level: LogLevel, message: str);
+}
+
+pub fn AppLog.info(message: str) needs { AppLog } { AppLog.write(.Info, message) }
+pub fn AppLog.warn(message: str) needs { AppLog } { AppLog.write(.Warn, message) }
+pub fn AppLog.error(message: str) needs { AppLog } { AppLog.write(.Error, message) }
+
+pub layer AppLog.File: AppLog needs { std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Stdio } {
+    fn write(level: LogLevel, message: str) {
+        let line = format_line(level, message, std.sys.Clock.wall())
+        let _ = try std.sys.Stdio.write_out(line)
+        let .Some(home) = std.sys.home_dir() else { return }
+        try {
+            append(std.path.join(home, LOG_DIR), line)?
+        } catch {
+            e => std.sys.Stdio.eprintln("can't write the log: $e")
+        }
+    }
+}
+
+/// `[date][time][target][LEVEL] message`, in UTC and to the second.
+pub fn format_line(level: LogLevel, message: str, at: std.time.Timestamp) -> str {
+    let utc = std.time.at_offset(std.time.Timestamp { ns: at.ns - at.ns % 1_000_000_000 }, 0)
+    let name = match level { .Info => "INFO", .Warn => "WARN", .Error => "ERROR" }
+    "[${utc.date}][${utc.time}][insomniac_menubar][$name] $message\n"
+}
+
+priv fn append(dir: str, line: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.make_dir_all(dir)?
+    let path = std.path.join(dir, LOG_FILE)
+    let size: u64 = try { std.sys.Fs.stat(path)?.len } catch { std.sys.IoError { kind: .NotFound, .. } => 0, _ => ? }
+    let how: std.sys.OpenHow = if size > 0 && size + line.len() > MAX_LOG_BYTES { .Truncate } else { .Append }
+    let file = std.sys.Fs.open(path, how)?
+    defer std.sys.Fs.close_quiet(move file)
+    std.sys.Fs.write_all(file, line)?
+}

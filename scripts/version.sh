@@ -3,7 +3,7 @@ set -euo pipefail
 
 repo_root="$(cd "$(dirname "$0")/.." && pwd)"
 cargo_toml="$repo_root/Cargo.toml"
-tauri_conf="$repo_root/apps/menubar/src-tauri/tauri.conf.json"
+package_blood="$repo_root/apps/menubar/package.blood"
 
 usage() {
 	cat <<'USAGE'
@@ -11,39 +11,40 @@ Usage: scripts/version.sh <current|check|set VERSION>
 
 Commands:
   current       Print the Cargo workspace package version.
-  check         Fail unless Cargo and Tauri versions match.
-  set VERSION   Set Cargo and Tauri versions, then refresh Cargo.lock.
+  check         Fail unless Cargo and Blood versions match.
+  set VERSION   Set Cargo and Blood versions, then refresh Cargo.lock.
 USAGE
 }
 
 read_versions() {
-	python3 - "$cargo_toml" "$tauri_conf" <<'PY'
-import json
+	python3 - "$cargo_toml" "$package_blood" <<'PY'
+import re
 import sys
 import tomllib
 from pathlib import Path
 
 cargo_toml = Path(sys.argv[1])
-tauri_conf = Path(sys.argv[2])
+package_blood = Path(sys.argv[2])
 
 cargo = tomllib.loads(cargo_toml.read_text())
-tauri = json.loads(tauri_conf.read_text())
+blood = re.search(r'^    version: "([^"]*)"$', package_blood.read_text(), re.MULTILINE)
+if blood is None:
+    raise SystemExit(f"failed to find version in {package_blood}")
 
 print(cargo["workspace"]["package"]["version"])
-print(tauri["version"])
+print(blood[1])
 PY
 }
 
 set_versions() {
 	local version="$1"
-	python3 - "$cargo_toml" "$tauri_conf" "$version" <<'PY'
-import json
+	python3 - "$cargo_toml" "$package_blood" "$version" <<'PY'
 import re
 import sys
 from pathlib import Path
 
 cargo_toml = Path(sys.argv[1])
-tauri_conf = Path(sys.argv[2])
+package_blood = Path(sys.argv[2])
 version = sys.argv[3]
 
 if not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+(?:[-+][0-9A-Za-z.-]+)?", version):
@@ -67,11 +68,18 @@ for index, line in enumerate(lines):
 if not updated:
     raise SystemExit("failed to find [workspace.package] version in Cargo.toml")
 
-cargo_toml.write_text("".join(lines))
+blood, replaced = re.subn(
+    r'^    version: "[^"]*"$',
+    f'    version: "{version}"',
+    package_blood.read_text(),
+    count=1,
+    flags=re.MULTILINE,
+)
+if replaced == 0:
+    raise SystemExit(f"failed to find version in {package_blood}")
 
-tauri = json.loads(tauri_conf.read_text())
-tauri["version"] = version
-tauri_conf.write_text(json.dumps(tauri, indent=2) + "\n")
+cargo_toml.write_text("".join(lines))
+package_blood.write_text(blood)
 PY
 }
 
@@ -91,9 +99,9 @@ current)
 check)
 	versions="$(read_versions)"
 	cargo_version="$(printf '%s\n' "$versions" | sed -n '1p')"
-	tauri_version="$(printf '%s\n' "$versions" | sed -n '2p')"
-	if [[ "$cargo_version" != "$tauri_version" ]]; then
-		echo "Version mismatch: Cargo.toml=$cargo_version apps/menubar/src-tauri/tauri.conf.json=$tauri_version" >&2
+	blood_version="$(printf '%s\n' "$versions" | sed -n '2p')"
+	if [[ "$cargo_version" != "$blood_version" ]]; then
+		echo "Version mismatch: Cargo.toml=$cargo_version apps/menubar/package.blood=$blood_version" >&2
 		exit 1
 	fi
 	echo "Version check passed: $cargo_version"
