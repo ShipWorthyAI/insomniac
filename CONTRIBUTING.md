@@ -10,7 +10,7 @@ All contributors and maintainers are expected to follow our [Code of Conduct](CO
 
 - **macOS 27.0 or later on Apple Silicon** — to build and run Insomniac for real, as it uses CoreGraphics, AppKit and IOKit. `mise run check` also passes on Linux.
 - **Xcode Command Line Tools** (`xcode-select --install`) — provides the Apple C compiler and the macOS SDK.
-- **[mise](https://mise.jdx.dev/)** — installs the pinned [Blood](https://blood-lang.org/) (`0.0.24`), [`hk`](https://hk.jdx.dev/), and linter versions defined in [`mise.toml`](mise.toml).
+- **[mise](https://mise.jdx.dev/)** — installs the pinned [Blood](https://blood-lang.org/) (`0.0.25`), [`hk`](https://hk.jdx.dev/), and linter versions defined in [`mise.toml`](mise.toml).
 
 ```bash
 brew install mise
