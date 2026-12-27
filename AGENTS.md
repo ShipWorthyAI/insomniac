@@ -10,6 +10,13 @@ Insomniac is a macOS cursor-blink utility, written in [Blood](https://blood-lang
 
 The CLI must match [`docs/CLI_CONTRACT.md`](docs/CLI_CONTRACT.md).
 
+## Where files go
+
+- Put only source files in `src/`.
+- Put only test files, with their stand-ins, in the `test/` folder of the package they test.
+- Put only end-to-end tests in `test/e2e/`.
+- Do not store ADRs (architecture decision records) in the repository. Put what contributors need to know in the normal docs.
+
 ## Task management
 
 Open work, bug reports, and feature requests are tracked in **GitHub Issues** at `https://github.com/ShipWorthyAI/insomniac/issues`.
