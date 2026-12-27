@@ -42,7 +42,7 @@ The rest is in the core, [`packages/core`](../core/), which the menubar app uses
 | `src/metrics.blood` | Blink counts in `metrics.json` |
 | `src/running.blood` | The running session in `status.json` |
 
-Tests are next to each file, in `*_tests.blood`. `packages/core/src/fakes_tests.blood` has the cursor, files and clock in memory that they run on.
+Tests are in the `test/` folder of each package, in `*_tests.blood` files. `packages/core/test/fakes_tests.blood` has the cursor, files and clock in memory that they run on.
 
 ## macOS permissions
 

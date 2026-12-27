@@ -13,17 +13,18 @@ apps/menubar/
 │   ├── shell.h              # Everything the app asks of macOS, as C functions
 │   ├── shell.m              # AppKit and IOKit behind them
 │   └── shell_stub.c         # Lets the tests link on Linux
-└── src/                     # The app. Tests are next to each file, in *_tests.blood
-    ├── main.blood           # Entry point, and the callback for every shell event
-    ├── app.blood            # What each event does: session life cycle and menu state
-    ├── menu.blood           # Menu rows, labels and item codes
-    ├── status.blood         # "Running for ..." and "Blinking in ..."
-    ├── blink.blood          # Tray icon animation
-    ├── keep_awake.blood     # Which power assertion a session holds
-    ├── login_item.blood     # Start at login
-    ├── single_instance.blood
-    ├── app_log.blood
-    ├── shell.blood          # The shell as a Blood service
+├── src/                     # The app
+│   ├── main.blood           # Entry point, and the callback for every shell event
+│   ├── app.blood            # What each event does: session life cycle and menu state
+│   ├── menu.blood           # Menu rows, labels and item codes
+│   ├── status.blood         # "Running for ..." and "Blinking in ..."
+│   ├── blink.blood          # Tray icon animation
+│   ├── keep_awake.blood     # Which power assertion a session holds
+│   ├── login_item.blood     # Start at login
+│   ├── single_instance.blood
+│   ├── app_log.blood
+│   └── shell.blood          # The shell as a Blood service
+└── test/                    # The app's tests, in *_tests.blood
     └── fakes_tests.blood    # In-memory stand-ins for the app's services
 ```
 
