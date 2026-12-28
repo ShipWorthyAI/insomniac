@@ -2,17 +2,22 @@
 namespace menubar
 
 @derive(Copy, Eq, Show)
-pub enum RowVisibility { Hidden, RunningOnly, Both }
+pub enum RowVisibility { Hidden, Both }
 
 @derive(Eq, Show)
 pub struct StatusRows { running_for: str, blinking_in: str, visibility: RowVisibility }
 
 @derive(Copy)
-priv struct Session { started_at: u64, interval_ns: u64, next_blink_at: u64 }
+priv struct Session {
+    started_at: u64
+    interval_ns: u64
+    next_blink_at: u64
+    /// Whether the last blink failed, so that the next one is another try.
+    retrying: bool = false
+}
 
 pub struct StatusDisplay {
     priv session: Option<Session> = .None
-    priv error: Option<str> = .None
     /// Cursor moves in the current session, or in the last one when none is running.
     session_blinks: u64 = 0
 }
@@ -21,25 +26,27 @@ pub struct StatusDisplay {
 /// blinks yet; a session that only restarts its engine passes when it began.
 pub fn StatusDisplay.set_running(mut d: StatusDisplay, interval_ns: u64, started_at: Option<u64>, now: u64) {
     if started_at is .None { d.session_blinks = 0 }
-    d.error = .None
     d.session = .Some(Session { started_at: started_at ?? now, interval_ns, next_blink_at: later(now, interval_ns) })
 }
 
-pub fn StatusDisplay.set_stopped(mut d: StatusDisplay) {
-    d.session = .None
-    d.error = .None
+pub fn StatusDisplay.set_stopped(mut d: StatusDisplay) { d.session = .None }
+
+/// Shows that a blink failed, and counts down to the next try, until a blink works.
+pub fn StatusDisplay.set_retrying(mut d: StatusDisplay, wait_ns: u64, now: u64) {
+    if d.session is .Some(session) {
+        d.session = .Some(Session { next_blink_at: later(now, wait_ns), retrying: true, ..session })
+    }
 }
 
-/// Shows why the session ended, until the next one starts or stops.
-pub fn StatusDisplay.set_error(mut d: StatusDisplay, message: str) {
-    d.session = .None
-    d.error = .Some(message.clone())
+/// Whether the last blink of the running session failed.
+pub fn StatusDisplay.is_retrying(d: StatusDisplay) -> bool {
+    if d.session is .Some(session) { session.retrying } else { false }
 }
 
 /// Counts down to the next blink again.
 pub fn StatusDisplay.reset_countdown(mut d: StatusDisplay, now: u64) {
     if d.session is .Some(session) {
-        d.session = .Some(Session { next_blink_at: later(now, session.interval_ns), ..session })
+        d.session = .Some(Session { next_blink_at: later(now, session.interval_ns), retrying: false, ..session })
     }
 }
 
@@ -51,15 +58,13 @@ pub fn StatusDisplay.session_started_at(d: StatusDisplay) -> Option<u64> {
 }
 
 pub fn StatusDisplay.rows_at(d: StatusDisplay, now: u64) -> StatusRows {
-    if d.error is .Some(message) {
-        return StatusRows { running_for: "Error: $message", blinking_in: "", visibility: .RunningOnly }
-    }
     let .Some(session) = d.session else {
         return StatusRows { running_for: "", blinking_in: "", visibility: .Hidden }
     }
     let elapsed = format_hms(seconds_between(session.started_at, now))
     let remaining = format_minutes_seconds(seconds_between(now, session.next_blink_at))
-    StatusRows { running_for: "Running for $elapsed", blinking_in: "Blinking in $remaining", visibility: .Both }
+    let blinking_in = if session.retrying { "Couldn't blink, retrying in $remaining" } else { "Blinking in $remaining" }
+    StatusRows { running_for: "Running for $elapsed", blinking_in, visibility: .Both }
 }
 
 /// `now + interval_ns`, or the end of the clock for an interval that would pass it.

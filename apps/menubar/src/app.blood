@@ -10,6 +10,8 @@ pub bundle Outside = {
 /// A tick this close to the engine's next turn, or after it, is the one to take the turn on. Ticks are
 /// a second apart, and never exactly.
 priv const TICK_TOLERANCE_NS: u64 = 500_000_000
+/// How long to wait after a blink that failed. No interval is shorter.
+priv const RETRY_NS: u64 = 60_000_000_000
 
 /// The app's whole state. Only the main thread touches it.
 pub struct App {
@@ -155,7 +157,7 @@ priv fn App.start_engine(mut app: App, started_at: Option<u64>) needs { Outside 
         }
     }
     app.status.set_running(engine.interval_ns, started_at, std.sys.Clock.now())
-    announce(app.config, engine)
+    announce(app.config, engine.interval_ns)
     Shell.set_ticking(true)
     app.take_turn(engine)
 }
@@ -175,22 +177,33 @@ priv fn App.take_turn_if_due(mut app: App) needs { Outside } {
     if std.u64.saturating_add(std.sys.Clock.now(), TICK_TOLERANCE_NS) >= app.next_turn_at { app.take_turn(engine) }
 }
 
-/// Lets the engine blink, if this is the time for it. A failure ends the session.
+/// Lets the engine blink, if this is the time for it.
 priv fn App.take_turn(mut app: App, engine: insomniac.Engine) needs { Outside } {
     let turn = engine.turn() catch {
         e => {
-            app.stop_session()
-            app.status.set_error("$e")
+            app.retry_later(e)
             return
         }
     }
     let now = std.sys.Clock.now()
     app.next_turn_at = std.u64.saturating_add(now, turn.wait_ns)
     let .Some(blink) = turn.blink else { return }
+    if app.status.is_retrying() { AppLog.info("Blinking works again") }
     if blink.moved { app.record_blink() }
     app.status.reset_countdown(now)
-    announce(app.config, engine)
+    announce(app.config, engine.interval_ns)
     app.blink.play()
+}
+
+/// Keeps the session, and with it the power assertion, after a blink that failed. macOS can refuse to
+/// move the cursor for a while, as it did with the message about a crashed program in front.
+priv fn App.retry_later(mut app: App, error: insomniac.CursorError) needs { Outside } {
+    // Only the first failure in a row, or a night of them would push everything else out of the log.
+    if !app.status.is_retrying() { AppLog.warn("failed to blink, retrying every minute: $error") }
+    let now = std.sys.Clock.now()
+    app.next_turn_at = std.u64.saturating_add(now, RETRY_NS)
+    app.status.set_retrying(RETRY_NS, now)
+    announce(app.config, RETRY_NS)
 }
 
 priv fn App.record_blink(mut app: App) needs { Outside } {
@@ -200,10 +213,10 @@ priv fn App.record_blink(mut app: App) needs { Outside } {
     }
 }
 
-/// Tells `insomniac --status` that the next blink is one interval away. The session goes on if that
+/// Tells `insomniac --status` that the next blink is `wait_ns` away. The session goes on if that
 /// doesn't work.
-priv fn announce(cfg: insomniac.Config, engine: insomniac.Engine) needs { Outside } {
-    let _ = try insomniac.RunningSession.announce(cfg, engine.interval_ns)
+priv fn announce(cfg: insomniac.Config, wait_ns: u64) needs { Outside } {
+    let _ = try insomniac.RunningSession.announce(cfg, wait_ns)
 }
 
 /// Makes the menu bar show the app's state.

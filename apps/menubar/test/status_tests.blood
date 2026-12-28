@@ -46,14 +46,17 @@ test "the countdown waits at zero and starts over" {
     assert status.rows_at(NOW + 90 * SECOND_NS).blinking_in == "Blinking in 1:00"
 }
 
-test "an error shows one row until the next session" {
+test "a failed blink shows the next try until a blink works" {
     let status = StatusDisplay {}
-    status.set_running(60 * SECOND_NS, .None, NOW)
-    status.set_error("simulated worker failure")
-    assert status.rows_at(NOW)
-        == StatusRows { running_for: "Error: simulated worker failure", blinking_in: "", visibility: .RunningOnly }
-    status.set_running(60 * SECOND_NS, .None, NOW)
-    assert status.rows_at(NOW).visibility == .Both
+    status.set_running(180 * SECOND_NS, .None, NOW)
+    status.set_retrying(60 * SECOND_NS, NOW)
+    assert status.is_retrying()
+    assert status.rows_at(NOW + 5 * SECOND_NS) == StatusRows {
+        running_for: "Running for 0:00:05", blinking_in: "Couldn't blink, retrying in 0:55", visibility: .Both,
+    }
+    status.reset_countdown(NOW + 60 * SECOND_NS)
+    assert !status.is_retrying()
+    assert status.rows_at(NOW + 60 * SECOND_NS).blinking_in == "Blinking in 3:00"
 }
 
 test "blinks count up" {

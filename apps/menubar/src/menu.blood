@@ -128,7 +128,6 @@ pub fn apply_status_rows(mut shown: RowVisibility, rows: StatusRows) needs { She
     }
     match shown {
         .Hidden => (),
-        .RunningOnly => Shell.set_title(.RunningFor, rows.running_for),
         .Both => {
             Shell.set_title(.RunningFor, rows.running_for)
             Shell.set_title(.BlinkingIn, rows.blinking_in)
@@ -139,17 +138,13 @@ pub fn apply_status_rows(mut shown: RowVisibility, rows: StatusRows) needs { She
 priv fn remove_status_rows(shown: RowVisibility) needs { Shell } {
     if shown == .Hidden { return }
     Shell.remove_row(.StatusSeparator)
-    if shown == .Both { Shell.remove_row(.BlinkingIn) }
+    Shell.remove_row(.BlinkingIn)
     Shell.remove_row(.RunningFor)
 }
 
 priv fn insert_status_rows(rows: StatusRows) needs { Shell } {
     match rows.visibility {
         .Hidden => (),
-        .RunningOnly => {
-            Shell.insert_row(0, .RunningFor, .Label, rows.running_for)
-            Shell.insert_row(1, .StatusSeparator, .Separator, "")
-        }
         .Both => {
             Shell.insert_row(0, .RunningFor, .Label, rows.running_for)
             Shell.insert_row(1, .BlinkingIn, .Label, rows.blinking_in)
