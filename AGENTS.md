@@ -10,6 +10,10 @@ Insomniac is a macOS cursor-blink utility, written in [Blood](https://blood-lang
 
 The CLI must match [`docs/CLI_CONTRACT.md`](docs/CLI_CONTRACT.md).
 
+## Before you build
+
+- Look for what already does the same job: commands, features of the menubar app, settings, docs, issues and open pull requests. Improve that where you can, instead of adding a second one next to it. In the pull request, say what exists today and what changes.
+
 ## Where files go
 
 - Put only source files in `src/`.
