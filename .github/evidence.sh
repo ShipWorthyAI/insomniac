@@ -19,21 +19,32 @@ int main(void) {
 C
 clang -framework ApplicationServices -o /tmp/probe /tmp/probe.c
 
-menu='tell application "System Events" to tell process "insomniac-menubar"'
-read_menu() { osascript -e "$menu to get name of every menu item of menu 1 of menu bar item 1 of menu bar 2" 2>&1; }
+cat >/tmp/click.c <<'C'
+#include <ApplicationServices/ApplicationServices.h>
+#include <stdlib.h>
+#include <unistd.h>
+int main(int argc, char **argv) {
+    CGPoint p = CGPointMake(atof(argv[1]), atof(argv[2]));
+    CGEventPost(kCGHIDEventTap, CGEventCreateMouseEvent(NULL, kCGEventMouseMoved, p, 0));
+    usleep(300000);
+    CGEventPost(kCGHIDEventTap, CGEventCreateMouseEvent(NULL, kCGEventLeftMouseDown, p, 0));
+    usleep(100000);
+    CGEventPost(kCGHIDEventTap, CGEventCreateMouseEvent(NULL, kCGEventLeftMouseUp, p, 0));
+}
+C
+clang -framework ApplicationServices -o /tmp/click /tmp/click.c
+
 open_menu() {
-	osascript -e "$menu to click menu bar item 1 of menu bar 2" >/dev/null 2>&1 &
-	sleep 3
+	/tmp/click 773 15
+	sleep 2
 	screencapture -x "$out/$1.png"
-	osascript -e 'tell application "System Events" to key code 53' 2>&1
-	wait
+	/tmp/click 100 600
 }
 state() {
 	echo "--- $1 $(date +%T)"
 	echo "front: $(lsappinfo info -only name "$(lsappinfo front)")"
 	echo "probe: $(/tmp/probe)"
 	pmset -g assertions | grep -i insomniac || echo "no Insomniac assertion"
-	echo "menu: $(read_menu)"
 	tail -n 4 "$log"
 }
 
@@ -55,7 +66,7 @@ for side in before after; do
 	sleep 6
 	state "crash message in front"
 	screencapture -x "$out/$side-message.png"
-	sleep 65
+	sleep 68
 	state "after the next blink was due"
 	open_menu "$side-menu"
 	if [[ "$side" == after ]]; then
