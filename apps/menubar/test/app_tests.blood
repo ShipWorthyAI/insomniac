@@ -457,32 +457,68 @@ test "blinks count in the session even if the metrics file can't be written" {
     }
 }
 
-test "a blink that fails ends the session and stays in the menu" {
+test "a blink that fails doesn't end the session, which tries again every minute" {
     provide { Fakes } {
         let app = launched()
         app.send(.Chosen(.Active))
+        assert blinks() == 1
         insomniac.fakes.DesktopControl.fail_with(.CursorMoveFailed)
         app.run_for(180)
-        assert app.engine is .None
-        assert PowerControl.released() == [10]
-        assert !ShellControl.is_ticking()
-        assert insomniac.RunningSession.find() is .None
-        assert ShellControl.menu(.None)[0..4] == ["[Error: CursorMoveFailed]", "---", "[Session]", "Start"]
+        assert app.engine is .Some(_)
+        assert PowerControl.released() == []
+        assert ShellControl.is_ticking()
+        assert ShellControl.icon() != .Some(.Inactive)
+        assert ShellControl.menu(.None)[0..5] == [
+            "[Running for 0:03:00]", "[Couldn't blink, retrying in 1:00]", "---", "[Session]", "Stop",
+        ]
+        assert insomniac.RunningSession.find() == .Some(insomniac.RunningSession {
+            pid: insomniac.fakes.PID, interval_minutes: 3, dry_run: false, verbose: false, next_blink_at_ms: 240_000,
+        })
 
-        // It's a dry run now, so nothing has to move.
-        app.send(.Chosen(.DryRun))
-        app.send(.Chosen(.Active))
-        assert ShellControl.menu(.None)[0..3] == ["[Running for 0:00:00]", "[Blinking in 3:00]", "---"]
+        app.run_for(119)
+        assert ShellControl.menu(.None)[1] == "[Couldn't blink, retrying in 0:01]"
+        insomniac.fakes.DesktopControl.work_again()
+        app.run_for(1)
+        assert blinks() == 1 && counts() == (1, 2)
+        assert ShellControl.menu(.None)[0..2] == ["[Running for 0:05:00]", "[Blinking in 3:00]"]
+        // Two blinks failed, but only the first in a row is logged.
+        assert LogControl.lines()[2..] == [
+            "WARN failed to blink, retrying every minute: CursorMoveFailed", "INFO Blinking works again",
+        ]
+
+        // From here on it's one interval from blink to blink again.
+        app.run_for(179)
+        assert blinks() == 0
+        app.run_for(1)
+        assert blinks() == 1
     }
 }
 
-test "a session whose first blink fails ends right away" {
+test "a session whose first blink fails goes on" {
     provide { Fakes } {
         insomniac.fakes.DesktopControl.fail_with(.CGEventCreateFailed)
         let app = launched()
         app.send(.Chosen(.Active))
-        assert app.engine is .None
-        assert ShellControl.menu(.None)[0] == "[Error: CGEventCreateFailed]"
-        assert ShellControl.icon() == .Some(.Inactive)
+        assert PowerControl.acquired().len() == 1 && PowerControl.released() == []
+        assert ShellControl.menu(.None)[1] == "[Couldn't blink, retrying in 1:00]"
+        assert LogControl.lines()[2] == "WARN failed to blink, retrying every minute: CGEventCreateFailed"
+        insomniac.fakes.DesktopControl.work_again()
+        app.run_for(60)
+        assert blinks() == 1 && counts() == (1, 1)
+    }
+}
+
+test "stopping after a blink that failed leaves nothing of it" {
+    provide { Fakes } {
+        let app = launched()
+        insomniac.fakes.DesktopControl.fail_with(.CursorMoveFailed)
+        app.send(.Chosen(.Active))
+        app.send(.Chosen(.Active))
+        assert ShellControl.menu(.None)[0..2] == ["[Session]", "Start"]
+        assert PowerControl.released() == [10]
+        insomniac.fakes.DesktopControl.work_again()
+        app.send(.Chosen(.Active))
+        assert ShellControl.menu(.None)[1] == "[Blinking in 3:00]"
+        assert LogControl.lines().len() == 3
     }
 }

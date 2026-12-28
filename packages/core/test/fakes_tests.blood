@@ -47,6 +47,8 @@ pub shareable service DesktopControl {
     fn take_moves() -> Vec<insomniac.Point>;
     /// Makes reading the cursor, or moving it, fail from now on.
     fn fail_with(error: insomniac.CursorError);
+    /// Undoes `fail_with`.
+    fn work_again();
 }
 
 /// Starts with the cursor in the middle of a display of 100 by 100 points, and an idle user.
@@ -78,6 +80,7 @@ pub layer FakeDesktop: insomniac.Desktop, DesktopControl {
     fn set_idle_seconds(seconds: f64) { Shared.with_mutex(state) { mut s => s.idle_seconds = seconds } }
     fn take_moves() -> Vec<insomniac.Point> { Shared.with_mutex(state) { mut s => std.mem.replace(mut s.moves, []) } }
     fn fail_with(error: insomniac.CursorError) { Shared.with_mutex(state) { mut s => s.error = .Some(error) } }
+    fn work_again() { Shared.with_mutex(state) { mut s => s.error = .None } }
 }
 
 /// The id of the process under test. It's the only one there is.

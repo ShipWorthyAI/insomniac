@@ -48,4 +48,4 @@ Tests are in the `test/` folder of each package, in `*_tests.blood` files. `pack
 
 The command must run in a graphical login session. Insomniac moves the cursor with `CGDisplayMoveCursorToPoint` and never posts clicks or keystrokes. On current macOS versions this typically works **without** granting **Accessibility**, and no prompt is expected for the command or the menubar app.
 
-If the cursor doesn't move, or a session ends with `CursorMoveFailed`, check **System Settings → Privacy & Security → Accessibility** and **Input Monitoring**, and allow your terminal (for the command) or **Insomniac** (for the app). Behavior varies by macOS version.
+If the cursor doesn't move, the command ends with `CursorMoveFailed`, or the app's menu keeps saying "Couldn't blink", check **System Settings → Privacy & Security → Accessibility** and **Input Monitoring**, and allow your terminal (for the command) or **Insomniac** (for the app). Behavior varies by macOS version.
