@@ -353,7 +353,7 @@ Dry-run does not change the sleep interval or signal handling.
 
 ## 9. Logging
 
-All log output goes to **stderr**. A line that can't be written, for example to a pipe that nobody reads any more, is dropped, and the session goes on until a signal stops it (§10).
+All log output goes to **stderr**. A line that can't be written, for example to a pipe that nobody reads any more, is dropped, and the session goes on.
 
 ### 9.1 Levels
 
