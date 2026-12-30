@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Checks the built insomniac command: its version, a dry run, a session that moves the cursor and is
-# stopped with a signal, its status, and errors.
+# stopped with a signal, one whose log nobody reads, its status, and errors.
 #
 # Needs a graphical login session, and that nobody touches the mouse. The command gets a temporary
 # home, so your settings and counts stay as they are.
@@ -75,6 +75,20 @@ wait "$pid"
 expect "INFO Shutting down." "$home/session"
 "$program" --status >"$home/status"
 expect "running: false" "$home/status"
+
+# Nobody reads the log any more once `head` has its line.
+mkfifo "$home/log"
+"$program" --dry-run 2>"$home/log" &
+pid=$!
+head -n 1 "$home/log" >/dev/null
+for _ in $(seq 1 30); do
+	"$program" --status >"$home/status"
+	grep -qF "running: true" "$home/status" && break
+	sleep 0.5
+done
+expect "running: true" "$home/status"
+kill -TERM "$pid"
+wait "$pid" || fail "The session didn't stop cleanly after its log's reader went away"
 
 # A blink moves the cursor by at least a pixel each way, and has to put it back.
 after="$(cursor)"
